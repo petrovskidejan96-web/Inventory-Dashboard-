@@ -75,6 +75,22 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "add_product",
+    description:
+      "Add a product row (child) under an existing parent on a country tab, e.g. a new ASIN under 'Strip Bumpers' on UK. " +
+      "All its numbers start empty; fill them with update_inventory. Refuses if the ASIN is already under that parent.",
+    inputSchema: {
+      type: "object",
+      required: ["country", "parent", "name"],
+      properties: {
+        country: { type: "string", enum: COUNTRY_ENUM },
+        parent: { type: "string", description: "Existing parent name on that tab (case-insensitive), e.g. 'Strip Bumpers'." },
+        name: { type: "string", description: "Product name shown in the row." },
+        asin: { type: "string" },
+      },
+    },
+  },
 ];
 
 const round = (v: number | null) => (v === null ? null : Math.round(v * 100) / 100);
@@ -185,6 +201,32 @@ async function callTool(name: string, args: Record<string, unknown>) {
     }
     await saveDoc(doc);
     return { applied, notFound };
+  }
+  if (name === "add_product") {
+    if (!storageConfigured()) throw new Error("Dashboard storage is not configured, so changes can't be saved.");
+    const country = doc.countries.find((c) => c.id === args.country);
+    if (!country) throw new Error(`Unknown country: ${String(args.country)}`);
+    const parentName = String(args.parent ?? "").trim().toLowerCase();
+    const group = country.groups.find((g) => g.name.trim().toLowerCase() === parentName);
+    if (!group) {
+      throw new Error(`No parent "${String(args.parent)}" on ${country.id}. Parents: ${country.groups.map((g) => g.name).join(", ")}`);
+    }
+    const productName = String(args.name ?? "").trim();
+    if (!productName) throw new Error("name is required");
+    const asin = typeof args.asin === "string" && args.asin.trim() ? args.asin.trim().toUpperCase() : null;
+    if (asin && group.children.some((ch) => ch.asin === asin)) {
+      throw new Error(`${asin} is already under "${group.name}" on ${country.id}.`);
+    }
+    const child = {
+      id: `${country.id}-n${Date.now().toString(36)}`,
+      name: productName,
+      asin,
+      amazon: null, externalWarehouse: null, receiving: null, otw1: null, otw2: null,
+      last30: null, sending: null, futureOrder: null,
+    };
+    group.children.push(child);
+    await saveDoc(doc);
+    return { added: { country: country.id, parent: group.name, ...child } };
   }
   throw new Error(`Unknown tool: ${name}`);
 }
