@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { hasBasicAuth, hasCronSecret, hasIngestToken } from "./lib/auth";
+import { hasBasicAuth, hasCronSecret, hasIngestToken, hasIngestTokenInUrl } from "./lib/auth";
 
 /**
  * Password-protects the dashboard. Machine endpoints (/api/ingest, /api/mcp, /api/sync)
@@ -14,6 +14,7 @@ export function middleware(req: NextRequest) {
   if (machinePath && (hasIngestToken(req.headers) || hasCronSecret(req.headers))) {
     return NextResponse.next();
   }
+  if (path.startsWith("/api/mcp") && hasIngestTokenInUrl(req.url)) return NextResponse.next();
 
   return new NextResponse("Authentication required", {
     status: 401,

@@ -3,9 +3,11 @@
  * can read the dashboard and fill in columns. Add it in Claude as a custom connector:
  *   URL:  https://<your-app>/api/mcp
  *   Auth: header  Authorization: Bearer <INGEST_TOKEN>
+ *         or, for clients that cannot set headers (Claude custom connectors):
+ *         URL  https://<your-app>/api/mcp?token=<INGEST_TOKEN>
  */
 import { NextResponse } from "next/server";
-import { hasBasicAuth, hasIngestToken } from "@/lib/auth";
+import { hasBasicAuth, hasIngestToken, hasIngestTokenInUrl } from "@/lib/auth";
 import { monthsAmazon, monthsTotal, packSizeOf, productKey, supplierNewOrder, supplierPools } from "@/lib/formulas";
 import { applyUpdates, loadDoc, saveDoc, storageConfigured, validateUpdate } from "@/lib/store";
 import { NUMERIC_FIELDS, SUPPLIER_NUMBER_FIELDS, SUPPLIER_TEXT_FIELDS, type CellUpdate, type InventoryDoc } from "@/lib/types";
@@ -221,7 +223,7 @@ async function handle(msg: RpcMessage) {
 }
 
 export async function POST(req: Request) {
-  if (!hasIngestToken(req.headers) && !(process.env.DASHBOARD_PASSWORD && hasBasicAuth(req.headers))) {
+  if (!hasIngestToken(req.headers) && !hasIngestTokenInUrl(req.url) && !(process.env.DASHBOARD_PASSWORD && hasBasicAuth(req.headers))) {
     return NextResponse.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized" } }, { status: 401 });
   }
   const body = (await req.json().catch(() => null)) as RpcMessage | RpcMessage[] | null;
