@@ -236,11 +236,13 @@ export async function POST(req: Request) {
   return NextResponse.json(Array.isArray(body) ? responses : responses[0]);
 }
 
-export async function GET() {
-  return new Response("This MCP endpoint accepts POST (Streamable HTTP, JSON responses).", {
-    status: 405,
-    headers: { allow: "POST" },
-  });
+export async function GET(req: Request) {
+  // Also a quick browser check for the connector URL: says whether the token is accepted.
+  const ok = hasIngestToken(req.headers) || hasIngestTokenInUrl(req.url);
+  const msg = ok
+    ? "Token OK. This MCP endpoint accepts POST (Streamable HTTP, JSON responses)."
+    : "Token missing or not accepted. Add ?token=<INGEST_TOKEN> exactly as set in Vercel.";
+  return new Response(msg, { status: ok ? 405 : 401, headers: { allow: "POST" } });
 }
 
 export async function DELETE() {
