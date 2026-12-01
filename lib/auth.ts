@@ -32,9 +32,14 @@ function bearer(headers: Headers): string | null {
   return header.startsWith("Bearer ") ? header.slice(7).trim() : null;
 }
 
+/** INGEST_TOKEN as configured, ignoring stray spaces/newlines or quotes pasted into Vercel. */
+export function ingestToken(): string {
+  return (process.env.INGEST_TOKEN || "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
 /** Machine access (Claude via MCP, scripts, Zapier, …): Authorization: Bearer INGEST_TOKEN. */
 export function hasIngestToken(headers: Headers): boolean {
-  const token = process.env.INGEST_TOKEN;
+  const token = ingestToken();
   const given = bearer(headers);
   return Boolean(token && given && safeEqual(given, token));
 }
@@ -44,10 +49,10 @@ export function hasIngestToken(headers: Headers): boolean {
  * (Claude custom connectors only take a URL). Used only on /api/mcp.
  */
 export function hasIngestTokenInUrl(url: string): boolean {
-  const token = process.env.INGEST_TOKEN;
+  const token = ingestToken();
   let given: string | null = null;
   try {
-    given = new URL(url).searchParams.get("token");
+    given = new URL(url).searchParams.get("token")?.trim() ?? null;
   } catch {
     return false;
   }
