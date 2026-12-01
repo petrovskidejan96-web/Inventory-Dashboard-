@@ -7,7 +7,7 @@
  *         URL  https://<your-app>/api/mcp?token=<INGEST_TOKEN>
  */
 import { NextResponse } from "next/server";
-import { hasBasicAuth, hasIngestToken, hasIngestTokenInUrl } from "@/lib/auth";
+import { hasBasicAuth, hasIngestToken, hasIngestTokenInUrl, ingestToken } from "@/lib/auth";
 import { monthsAmazon, monthsTotal, packSizeOf, productKey, supplierNewOrder, supplierPools } from "@/lib/formulas";
 import { applyUpdates, loadDoc, saveDoc, storageConfigured, validateUpdate } from "@/lib/store";
 import { NUMERIC_FIELDS, SUPPLIER_NUMBER_FIELDS, SUPPLIER_TEXT_FIELDS, type CellUpdate, type InventoryDoc } from "@/lib/types";
@@ -236,12 +236,24 @@ export async function POST(req: Request) {
   return NextResponse.json(Array.isArray(body) ? responses : responses[0]);
 }
 
+/** Explains a rejected token without revealing it: only whether it is set and the lengths. */
+function notAcceptedReason(url: string): string {
+  const expected = ingestToken();
+  let given = "";
+  try {
+    given = new URL(url).searchParams.get("token")?.trim() ?? "";
+  } catch {}
+  if (!expected) return "Token not accepted: INGEST_TOKEN is not set for this deployment (add it in Vercel for Production, then redeploy).";
+  if (!given) return "Token not accepted: no ?token= in the URL.";
+  return `Token not accepted: the URL token has ${given.length} characters, INGEST_TOKEN in Vercel has ${expected.length} and starts with "${expected.slice(0, 3)}". Copy the value again exactly.`;
+}
+
 export async function GET(req: Request) {
   // Also a quick browser check for the connector URL: says whether the token is accepted.
   const ok = hasIngestToken(req.headers) || hasIngestTokenInUrl(req.url);
   const msg = ok
     ? "Token OK. This MCP endpoint accepts POST (Streamable HTTP, JSON responses)."
-    : "Token missing or not accepted. Add ?token=<INGEST_TOKEN> exactly as set in Vercel.";
+    : notAcceptedReason(req.url);
   return new Response(msg, { status: ok ? 405 : 401, headers: { allow: "POST" } });
 }
 
