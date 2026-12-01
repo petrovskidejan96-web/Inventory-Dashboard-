@@ -39,6 +39,21 @@ export function hasIngestToken(headers: Headers): boolean {
   return Boolean(token && given && safeEqual(given, token));
 }
 
+/**
+ * Same INGEST_TOKEN, passed in the URL as ?token=… — for clients that cannot send headers
+ * (Claude custom connectors only take a URL). Used only on /api/mcp.
+ */
+export function hasIngestTokenInUrl(url: string): boolean {
+  const token = process.env.INGEST_TOKEN;
+  let given: string | null = null;
+  try {
+    given = new URL(url).searchParams.get("token");
+  } catch {
+    return false;
+  }
+  return Boolean(token && given && safeEqual(given, token));
+}
+
 /** Vercel Cron sends Authorization: Bearer CRON_SECRET. */
 export function hasCronSecret(headers: Headers): boolean {
   const secret = process.env.CRON_SECRET;
