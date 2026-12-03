@@ -1,10 +1,56 @@
+export type CountryId = "US" | "UK" | "EU" | "CA";
+
+/** On-the-way columns. Each country tab shows only its own subset (COUNTRY_OTW). */
+export const OTW_FIELDS = [
+  "otwFbaSea",
+  "otwFbaAir",
+  "otwAwdSea",
+  "otwAwdAir",
+  "otwAwdToFba",
+  "otw3plSea",
+  "otw3plAir",
+  "otw3plToFba",
+] as const;
+export type OtwField = (typeof OTW_FIELDS)[number];
+
+export const OTW_LABELS: Record<OtwField, string> = {
+  otwFbaSea: "OTW - FBA (SEA)",
+  otwFbaAir: "OTW - FBA (AIR)",
+  otwAwdSea: "OTW - AWD (SEA)",
+  otwAwdAir: "OTW - AWD (AIR)",
+  otwAwdToFba: "OTW - AWD to FBA",
+  otw3plSea: "OTW - 3rd Party Warehouse (SEA)",
+  otw3plAir: "OTW - 3rd Party Warehouse (AIR)",
+  otw3plToFba: "OTW - 3rd Party Warehouse to FBA",
+};
+
+/** Which OTW columns each country tab has, in display order. */
+export const COUNTRY_OTW: Record<CountryId, OtwField[]> = {
+  US: ["otwAwdSea", "otwAwdAir", "otwAwdToFba"],
+  CA: ["otwFbaSea", "otwFbaAir"],
+  UK: ["otwFbaSea", "otwFbaAir", "otwAwdSea", "otwAwdAir", "otwAwdToFba"],
+  EU: ["otwFbaSea", "otwFbaAir", "otw3plSea", "otw3plAir", "otw3plToFba"],
+};
+
+/** Columns filled from Proboxx shipments (sea / air freight). The "… to FBA" transfers are typed in. */
+export const PROBOXX_OTW: OtwField[] = ["otwFbaSea", "otwFbaAir", "otwAwdSea", "otwAwdAir", "otw3plSea", "otw3plAir"];
+
+/**
+ * Old OTW-1 / OTW-2 names, still accepted from the API and MCP so older scripts keep working.
+ * OTW-1 → the country's first OTW column, OTW-2 → its second.
+ */
+export const LEGACY_OTW = ["otw1", "otw2"] as const;
+export type LegacyOtwField = (typeof LEGACY_OTW)[number];
+export function legacyOtwTarget(country: CountryId, field: LegacyOtwField): OtwField {
+  return COUNTRY_OTW[country][field === "otw1" ? 0 : 1];
+}
+
 /** Number columns on the country tabs (USA, UK, DE+FR+IT+ES, Canada). */
 export const NUMERIC_FIELDS = [
   "amazon",
   "externalWarehouse",
   "receiving",
-  "otw1",
-  "otw2",
+  ...OTW_FIELDS,
   "last30",
   "sending",
   "futureOrder",
@@ -25,7 +71,7 @@ export function autoSource(country: string, field: NumericField): string | null 
   if (field === "amazon") return "Amazon MCP · FBA available + FC processing";
   if (field === "last30") return "Amazon MCP · units ordered";
   if (field === "externalWarehouse" && country === "US") return "Amazon MCP · AWD available";
-  if (field === "otw1" || field === "otw2") return "Proboxx MCP";
+  if ((PROBOXX_OTW as readonly string[]).includes(field)) return "Proboxx MCP";
   return null;
 }
 
@@ -40,8 +86,14 @@ export interface Child {
   amazon: number | null;
   externalWarehouse: number | null;
   receiving: number | null;
-  otw1: number | null;
-  otw2: number | null;
+  otwFbaSea?: number | null;
+  otwFbaAir?: number | null;
+  otwAwdSea?: number | null;
+  otwAwdAir?: number | null;
+  otwAwdToFba?: number | null;
+  otw3plSea?: number | null;
+  otw3plAir?: number | null;
+  otw3plToFba?: number | null;
   last30: number | null;
   /** Sending Inventory — typed in. Subtracted from the supplier's stock on the Supplier tab. */
   sending: number | null;
@@ -64,8 +116,6 @@ export interface ColumnLabels {
   amazon: string;
   externalWarehouse: string;
   receiving: string;
-  otw1: string;
-  otw2: string;
   last30: string;
   monthsAmazon: string;
   monthsTotal: string;
@@ -80,7 +130,7 @@ export interface SyncState {
 }
 
 export interface Country {
-  id: "US" | "UK" | "EU" | "CA";
+  id: CountryId;
   label: string;
   marketplaceIds: string[];
   columnLabels: ColumnLabels;
@@ -119,6 +169,6 @@ export interface InventoryDoc {
 
 /** One cell edit. `country: "SUPPLIER"` targets the Supplier Inventory tab. */
 export type CellUpdate =
-  | { country: Country["id"]; id?: string; asin?: string; field: NumericField; value: number | null }
+  | { country: Country["id"]; id?: string; asin?: string; field: NumericField | LegacyOtwField; value: number | null }
   | { country: "SUPPLIER"; id?: string; asin?: string; field: SupplierNumberField; value: number | null }
   | { country: "SUPPLIER"; id?: string; asin?: string; field: SupplierTextField; value: string | null };

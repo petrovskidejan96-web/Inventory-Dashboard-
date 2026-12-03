@@ -7,7 +7,7 @@ import {
   spapiConfigured,
 } from "./spapi";
 import { proboxxConfigured, proboxxOtwUpdates } from "./proboxx";
-import type { CellUpdate, Country, InventoryDoc, NumericField } from "./types";
+import { COUNTRY_OTW, PROBOXX_OTW, type CellUpdate, type Country, type InventoryDoc, type NumericField } from "./types";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -27,7 +27,7 @@ function fill(country: Country, field: NumericField, values: Map<string, number>
  *   Amazon             ← FBA available + FC processing
  *   External Warehouse ← AWD available (US only)
  *   Last 30 days sales ← Business Report, Units Ordered (summed over the country's marketplaces)
- *   OTW-1 / OTW-2      ← Proboxx (when PROBOXX_* is configured)
+ *   OTW (SEA) / (AIR)  ← Proboxx (when PROBOXX_* is configured); "… to FBA" columns are typed in
  *
  * Amazon can take a few minutes to build a Business Report. If it isn't ready before `deadline`,
  * the report ids are saved and the next sync picks them up.
@@ -83,15 +83,16 @@ export async function syncCountry(doc: InventoryDoc, countryId: Country["id"], d
     notes.push(`30-day sales for ${units.size} ASINs`);
   }
 
-  // 4) Proboxx → OTW-1 / OTW-2
+  // 4) Proboxx → OTW (SEA) / (AIR) columns
   if (proboxxConfigured()) {
     try {
       const otw = (await proboxxOtwUpdates(fba.asinBySku)).filter((u) => u.country === countryId);
       const touched = new Set(otw.map((u) => u.asin));
-      for (const asin of asinsOf(country)) {
-        if (touched.has(asin)) continue; // nothing on the water any more → 0
-        otw.push({ country: countryId, asin, field: "otw1", value: 0 }, { country: countryId, asin, field: "otw2", value: 0 });
-      }
+      const set = new Set(otw.map((u) => `${u.asin}|${u.field}`));
+      // Every Proboxx-fed column with no open shipment any more → 0
+      const fed = COUNTRY_OTW[countryId].filter((f) => PROBOXX_OTW.includes(f));
+      for (const asin of asinsOf(country))
+        for (const field of fed) if (!set.has(`${asin}|${field}`)) otw.push({ country: countryId, asin, field, value: 0 });
       proboxxUpdates.push(...otw);
       notes.push(`Proboxx shipments for ${touched.size} ASINs`);
     } catch (err) {

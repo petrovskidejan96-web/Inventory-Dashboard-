@@ -9,10 +9,22 @@ with the same columns as the sheet and the two Month-to-stock formulas calculate
 | Amazon | SP-API · FBA Inventory — **Available + FC Processing** (no inbound) |
 | External Warehouse | SP-API · **AWD available** units (US). Other countries: typed in or pushed via API |
 | (receiving status) / Arrived to Amazon | typed in or pushed via API |
-| OTW-1, OTW-2 | **Proboxx API** |
+| On the way (OTW) — per country, see below | **Proboxx API** for the (SEA) / (AIR) columns; the "… to FBA" columns are typed in |
 | Last 30 days sales | SP-API · **Business Reports** (Sales & Traffic, Units Ordered, child ASIN, last 30 full days) |
 | Month to stock only Amazon inventory | `Amazon ÷ Last 30 days sales` |
-| Month to stock by the last 30 days | `SUM(Amazon : OTW-2) ÷ Last 30 days sales` |
+| Month to stock by the last 30 days | `(Amazon + External Warehouse + receiving + all OTW columns) ÷ Last 30 days sales` |
+
+**OTW columns per tab**
+
+| Tab | Columns |
+|---|---|
+| USA | OTW - AWD (SEA) · OTW - AWD (AIR) · OTW - AWD to FBA |
+| Canada | OTW - FBA (SEA) · OTW - FBA (AIR) |
+| UK | OTW - FBA (SEA) · OTW - FBA (AIR) · OTW - AWD (SEA) · OTW - AWD (AIR) · OTW - AWD to FBA |
+| DE+FR+IT+ES | OTW - FBA (SEA) · OTW - FBA (AIR) · OTW - 3rd Party Warehouse (SEA) · OTW - 3rd Party Warehouse (AIR) · OTW - 3rd Party Warehouse to FBA |
+
+The old OTW-1 / OTW-2 numbers were moved on first load: OTW-1 → the tab's first OTW column, OTW-2 → its second
+(USA: AWD SEA / AWD AIR; other tabs: FBA SEA / FBA AIR). `otw1` / `otw2` are still accepted by the API and MCP and land in those same columns.
 | Sending Inventory | typed in |
 | Future order | typed in |
 
@@ -71,7 +83,9 @@ about a day, so the window is the 30 full days ending yesterday (UTC).
 ### Proboxx
 Proboxx doesn't publish public API docs, so `lib/proboxx.ts` reads a generic shipments list
 (shipment → destination country, ETA, status, lines with ASIN or SKU and units).
-Open shipments are sorted by ETA per ASIN: **OTW-1 = the first to arrive, OTW-2 = everything after it.**
+Each open shipment's units go into one OTW column of its destination country: **AIR** if its mode/method mentions air,
+otherwise **SEA**; **AWD / FBA / 3rd party warehouse** if the shipment says so, otherwise the country's default
+(USA → AWD, other tabs → FBA).
 Once you have Proboxx's real response format, only `normalize()` in that file needs adjusting.
 Alternatively Proboxx/Zapier/Make can push numbers straight to `/api/ingest`.
 
@@ -85,7 +99,9 @@ curl -X POST https://<your-app>.vercel.app/api/ingest \
   -H "Authorization: Bearer $INGEST_TOKEN" -H "content-type: application/json" \
   -d '{"updates":[{"country":"UK","asin":"B08958WBQN","field":"externalWarehouse","value":1200}]}'
 ```
-`country`: `US` · `UK` · `EU` · `CA` — `field`: `amazon` · `externalWarehouse` · `receiving` · `otw1` · `otw2` · `last30` · `sending` · `futureOrder`.
+`country`: `US` · `UK` · `EU` · `CA` — `field`: `amazon` · `externalWarehouse` · `receiving` · `last30` · `sending` · `futureOrder`,
+plus the tab's OTW columns: `otwFbaSea` · `otwFbaAir` · `otwAwdSea` · `otwAwdAir` · `otwAwdToFba` · `otw3plSea` · `otw3plAir` · `otw3plToFba`
+(an OTW column the tab doesn't have is refused).
 `country: "SUPPLIER"` — `field`: `ready` · `underProduction` (numbers) · `supplierName` · `supplierLink` (text).
 An ASIN update hits every row with that ASIN in the country; use `id` (from `/api/inventory`) to target one row.
 

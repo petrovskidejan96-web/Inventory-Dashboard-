@@ -190,3 +190,15 @@ table.sheet.wide { min-width: 1380px; }
 .modal p { margin: 0 0 8px; line-height: 1.45; }
 .modal-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
 .sheet td.m.total .shared { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-top: 1px; }
+
+/* ── column bands + On-the-way columns ── */
+.sheet thead tr.group-head th { height: 30px; padding: 0 6px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.sheet thead tr.group-head th.items { text-transform: none; letter-spacing: 0; font-size: 12px; color: inherit; }
+.sheet thead tr:not(.group-head) th { top: 30px; }
+.sheet th.band { border-bottom: 2px solid var(--line-strong); }
+.sheet th.otw { background: #e6f4ea; }
+.sheet th.band.otw { border-bottom-color: #34a853; color: #137333; }
+.sheet td.otw-col { background: #f6fbf7; }
+.sheet tr.parent td.otw-col { background: #edf6ef; }
+.sheet th.band.formula { border-bottom-color: #4285f4; }
+.sheet th.band.manual { border-bottom-color: #f9ab00; }
