@@ -1,4 +1,4 @@
-import type { Child, Country, SupplierItem } from "./types";
+import { NUMERIC_FIELDS, OTW_FIELDS, type Child, type NumericField, type Country, type SupplierItem } from "./types";
 
 const n = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
@@ -9,12 +9,17 @@ export function monthsAmazon(c: Pick<Child, "amazon" | "last30">): number | null
   return n(c.amazon) / sales;
 }
 
-/** Total pipeline = SUM(Amazon : OTW-2)  (sheet columns C..G). */
-export function pipeline(c: Pick<Child, "amazon" | "externalWarehouse" | "receiving" | "otw1" | "otw2">): number {
-  return n(c.amazon) + n(c.externalWarehouse) + n(c.receiving) + n(c.otw1) + n(c.otw2);
+/** Total units on the way, all OTW columns of the row. */
+export function otwTotal(c: Partial<Child>): number {
+  return OTW_FIELDS.reduce((s, f) => s + n(c[f]), 0);
 }
 
-/** Month to stock by the last 30 days  =  SUM(Amazon : OTW-2) / Last 30 days sales  (sheet column J). */
+/** Total pipeline = Amazon + External Warehouse + receiving + every OTW column. */
+export function pipeline(c: Partial<Child>): number {
+  return n(c.amazon) + n(c.externalWarehouse) + n(c.receiving) + otwTotal(c);
+}
+
+/** Month to stock by the last 30 days  =  total pipeline / Last 30 days sales. */
 export function monthsTotal(c: Child): number | null {
   const sales = n(c.last30);
   if (sales <= 0) return null;
@@ -30,17 +35,8 @@ export function stockLevel(months: number | null): "low" | "mid" | "ok" | "none"
 }
 
 export function sumChildren(children: Child[]) {
-  const t = { amazon: 0, externalWarehouse: 0, receiving: 0, otw1: 0, otw2: 0, last30: 0, sending: 0, futureOrder: 0 };
-  for (const c of children) {
-    t.amazon += n(c.amazon);
-    t.externalWarehouse += n(c.externalWarehouse);
-    t.receiving += n(c.receiving);
-    t.otw1 += n(c.otw1);
-    t.otw2 += n(c.otw2);
-    t.last30 += n(c.last30);
-    t.sending += n(c.sending);
-    t.futureOrder += n(c.futureOrder);
-  }
+  const t = Object.fromEntries(NUMERIC_FIELDS.map((f) => [f, 0])) as Record<NumericField, number>;
+  for (const c of children) for (const f of NUMERIC_FIELDS) t[f] += n(c[f]);
   return t;
 }
 

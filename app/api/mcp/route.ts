@@ -8,21 +8,37 @@
  */
 import { NextResponse } from "next/server";
 import { hasBasicAuth, hasIngestToken, hasIngestTokenInUrl, ingestToken } from "@/lib/auth";
-import { monthsAmazon, monthsTotal, packSizeOf, productKey, supplierNewOrder, supplierPools } from "@/lib/formulas";
+import { monthsAmazon, monthsTotal, otwTotal, packSizeOf, productKey, supplierNewOrder, supplierPools } from "@/lib/formulas";
 import { applyUpdates, loadDoc, saveDoc, storageConfigured, validateUpdate } from "@/lib/store";
-import { NUMERIC_FIELDS, SUPPLIER_NUMBER_FIELDS, SUPPLIER_TEXT_FIELDS, type CellUpdate, type InventoryDoc } from "@/lib/types";
+import {
+  COUNTRY_OTW,
+  LEGACY_OTW,
+  NUMERIC_FIELDS,
+  OTW_LABELS,
+  PROBOXX_OTW,
+  SUPPLIER_NUMBER_FIELDS,
+  SUPPLIER_TEXT_FIELDS,
+  legacyOtwTarget,
+  type CellUpdate,
+  type InventoryDoc,
+  type LegacyOtwField,
+} from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-const SERVER_INFO = { name: "strongest-home-inventory", version: "1.0.0" };
+const SERVER_INFO = { name: "strongest-home-inventory", version: "1.1.0" };
 const COUNTRY_ENUM = ["US", "UK", "EU", "CA"];
+const OTW_HELP = (Object.keys(COUNTRY_OTW) as (keyof typeof COUNTRY_OTW)[])
+  .map((c) => `${c}: ${COUNTRY_OTW[c].map((f) => `${f} (${OTW_LABELS[f]})`).join(", ")}`)
+  .join("; ");
 
 const TOOLS = [
   {
     name: "get_inventory",
     description:
       "Read the inventory dashboard: every parent with its child products, the columns Amazon, External Warehouse, " +
-      "receiving, OTW-1, OTW-2, Last 30 days sales, and the two Month-to-stock formulas.",
+      "receiving, the country's on-the-way (OTW) columns, otwTotal, Last 30 days sales, and the two Month-to-stock formulas " +
+      "(total = Amazon + External Warehouse + receiving + all OTW). OTW columns per country — " + OTW_HELP + ".",
     inputSchema: {
       type: "object",
       properties: { country: { type: "string", enum: COUNTRY_ENUM, description: "Limit to one country section." } },
@@ -52,7 +68,10 @@ const TOOLS = [
     name: "update_inventory",
     description:
       "Write numbers into the dashboard. Identify a row by ASIN (updates every row with that ASIN in the country) " +
-      "or by row id. Country tabs (US/UK/EU/CA) take fields: " + NUMERIC_FIELDS.join(", ") + ". " +
+      "or by row id. Country tabs (US/UK/EU/CA) take fields: amazon, externalWarehouse, receiving, last30, sending, futureOrder, " +
+      "plus that country's OTW columns — " + OTW_HELP + ". " +
+      "Proboxx sea/air freight goes in the (SEA)/(AIR) columns; 'to FBA' columns are transfers from AWD or the 3rd party warehouse into FBA. " +
+      "Old names otw1/otw2 still work and go to the country's first/second OTW column. " +
       "country SUPPLIER takes " + [...SUPPLIER_NUMBER_FIELDS, ...SUPPLIER_TEXT_FIELDS].join(", ") + " (names/links as text).",
     inputSchema: {
       type: "object",
@@ -67,7 +86,7 @@ const TOOLS = [
               country: { type: "string", enum: [...COUNTRY_ENUM, "SUPPLIER"] },
               asin: { type: "string" },
               id: { type: "string" },
-              field: { type: "string", enum: [...NUMERIC_FIELDS, ...SUPPLIER_NUMBER_FIELDS, ...SUPPLIER_TEXT_FIELDS] },
+              field: { type: "string", enum: [...NUMERIC_FIELDS, ...LEGACY_OTW, ...SUPPLIER_NUMBER_FIELDS, ...SUPPLIER_TEXT_FIELDS] },
               value: { type: ["number", "string", "null"] },
             },
           },
@@ -111,8 +130,8 @@ function flatten(doc: InventoryDoc, country?: string) {
           amazon: ch.amazon,
           externalWarehouse: ch.externalWarehouse,
           receiving: ch.receiving,
-          otw1: ch.otw1,
-          otw2: ch.otw2,
+          ...Object.fromEntries(COUNTRY_OTW[c.id].map((f) => [f, ch[f] ?? null])),
+          otwTotal: otwTotal(ch),
           last30: ch.last30,
           monthsToStockAmazon: round(monthsAmazon(ch)),
           monthsToStockTotal: round(monthsTotal(ch)),
@@ -180,7 +199,9 @@ async function callTool(name: string, args: Record<string, unknown>) {
         ? "api"
         : u.field === "amazon" || u.field === "last30" || u.field === "externalWarehouse"
           ? "amazon"
-          : u.field === "otw1" || u.field === "otw2"
+          : (PROBOXX_OTW as string[]).includes(
+                (LEGACY_OTW as readonly string[]).includes(u.field) ? legacyOtwTarget(u.country, u.field as LegacyOtwField) : u.field,
+              )
             ? "proboxx"
             : "api";
     let applied = 0;
@@ -221,7 +242,8 @@ async function callTool(name: string, args: Record<string, unknown>) {
       id: `${country.id}-n${Date.now().toString(36)}`,
       name: productName,
       asin,
-      amazon: null, externalWarehouse: null, receiving: null, otw1: null, otw2: null,
+      amazon: null, externalWarehouse: null, receiving: null,
+      ...Object.fromEntries(COUNTRY_OTW[country.id].map((f) => [f, null])),
       last30: null, sending: null, futureOrder: null,
     };
     group.children.push(child);

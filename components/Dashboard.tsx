@@ -15,18 +15,24 @@ import {
 } from "@/lib/formulas";
 import {
   autoSource,
+  COUNTRY_OTW,
+  OTW_LABELS,
   type CellMeta,
   type Child,
   type Country,
   type InventoryDoc,
   type NumericField,
+  type OtwField,
   type SupplierItem,
 } from "@/lib/types";
 
 const DOMAINS: Record<string, string> = { US: "amazon.com", UK: "amazon.co.uk", EU: "amazon.de", CA: "amazon.ca" };
 
-/** Sheet columns C..H. */
-const COLUMNS: NumericField[] = ["amazon", "externalWarehouse", "receiving", "otw1", "otw2", "last30"];
+/** Number columns before the two Month-to-stock formulas: stock, the country's OTW columns, sales. */
+const columnsFor = (c: Country): NumericField[] => ["amazon", "externalWarehouse", "receiving", ...COUNTRY_OTW[c.id], "last30"];
+const isOtw = (f: NumericField): f is OtwField => f in OTW_LABELS;
+const columnLabel = (c: Country, f: NumericField) =>
+  isOtw(f) ? OTW_LABELS[f] : String(c.columnLabels[f as keyof Country["columnLabels"]] ?? f);
 /** Typed-in columns shown after the two Month-to-stock formulas. */
 const AFTER_COLUMNS: { field: NumericField; label: string }[] = [
   { field: "sending", label: "Sending Inventory" },
@@ -379,6 +385,9 @@ function CountryView({
   onBlocked: (msg: { title: string; lines: string[] }) => void;
 }) {
   const labels = country.columnLabels;
+  const COLUMNS = columnsFor(country);
+  const otwCount = COUNTRY_OTW[country.id].length;
+  const colCount = 2 + COLUMNS.length + 2 + AFTER_COLUMNS.length;
   const q = query.trim().toLowerCase();
   const filtering = Boolean(q || lowOnly);
 
@@ -436,7 +445,7 @@ function CountryView({
         <div className="card">
           <div className="label">Total pipeline</div>
           <div className="value">{fmtInt(stats.pipe)}</div>
-          <div className="hint">Amazon → OTW-2</div>
+          <div className="hint">Amazon + warehouses + on the way</div>
         </div>
         <div className="card">
           <div className="label">{labels.last30}</div>
@@ -479,29 +488,45 @@ function CountryView({
       </div>
 
       <div className="sheet-wrap">
-        <table className="sheet wide">
+        <table className="sheet wide" style={{ minWidth: 980 + COLUMNS.length * 92 }}>
           <colgroup>
-            <col style={{ width: "21%" }} />
-            <col style={{ width: "7.5%" }} />
+            <col style={{ width: 250 }} />
+            <col style={{ width: 104 }} />
             {COLUMNS.map((f) => (
-              <col key={f} style={{ width: "6.3%" }} />
+              <col key={f} style={{ width: isOtw(f) ? 96 : 88 }} />
             ))}
-            <col style={{ width: "8%" }} />
-            <col style={{ width: "8%" }} />
+            <col style={{ width: 100 }} />
+            <col style={{ width: 100 }} />
             {AFTER_COLUMNS.map((c) => (
-              <col key={c.field} style={{ width: "6.5%" }} />
+              <col key={c.field} style={{ width: 88 }} />
             ))}
           </colgroup>
           <thead>
+            <tr className="group-head">
+              <th className="items" rowSpan={2}>
+                {labels.items}
+              </th>
+              <th rowSpan={2}>{labels.asin}</th>
+              <th colSpan={3} className="band">
+                In stock
+              </th>
+              <th colSpan={otwCount} className="band otw">
+                On the way
+              </th>
+              <th colSpan={1 + 2} className="band formula">
+                Sales &amp; month to stock
+              </th>
+              <th colSpan={AFTER_COLUMNS.length} className="band manual">
+                Planning
+              </th>
+            </tr>
             <tr>
-              <th className="items">{labels.items}</th>
-              <th>{labels.asin}</th>
               {COLUMNS.map((f) => {
                 const src = autoSource(country.id, f);
                 return (
-                  <th key={f}>
-                    {labels[f as keyof typeof labels]}
-                    {src && <span className="src">{src}</span>}
+                  <th key={f} className={isOtw(f) ? "otw" : undefined}>
+                    {columnLabel(country, f)}
+                    <span className="src">{src ?? (isOtw(f) ? "entered manually" : "")}</span>
                   </th>
                 );
               })}
@@ -511,7 +536,7 @@ function CountryView({
               </th>
               <th className="formula">
                 {labels.monthsTotal}
-                <span className="src">SUM(Amazon : OTW-2) ÷ {labels.last30}</span>
+                <span className="src">(stock + all OTW) ÷ {labels.last30}</span>
               </th>
               {AFTER_COLUMNS.map((c) => (
                 <th key={c.field} className="manual">
@@ -524,7 +549,7 @@ function CountryView({
           <tbody>
             {groups.length === 0 && (
               <tr>
-                <td colSpan={12} className="empty">
+                <td colSpan={colCount} className="empty">
                   No products match.
                 </td>
               </tr>
@@ -544,15 +569,15 @@ function CountryView({
                     </td>
                     <td />
                     {COLUMNS.map((f) => (
-                      <td key={f} className="num">
-                        {fmtInt(tot[f as keyof typeof tot])}
+                      <td key={f} className={`num ${isOtw(f) ? "otw-col" : ""}`}>
+                        {fmtInt(tot[f])}
                       </td>
                     ))}
                     <td className={`m ${stockLevel(mA)}`}>{fmtMonths(mA)}</td>
                     <td className={`m ${stockLevel(mT)}`}>{fmtMonths(mT)}</td>
                     {AFTER_COLUMNS.map((c) => (
                       <td key={c.field} className="num">
-                        {fmtInt(tot[c.field as keyof typeof tot]) || ""}
+                        {fmtInt(tot[c.field]) || ""}
                       </td>
                     ))}
                   </tr>
@@ -567,12 +592,12 @@ function CountryView({
                             <AsinLink asin={ch.asin} domain={DOMAINS[country.id]} />
                           </td>
                           {COLUMNS.map((f) => (
-                            <td key={f} className="num">
+                            <td key={f} className={`num ${isOtw(f) ? "otw-col" : ""}`}>
                               <NumberCell
                                 rowId={ch.id}
                                 field={f}
-                                label={ch.name}
-                                value={ch[f]}
+                                label={`${ch.name} ${columnLabel(country, f)}`}
+                                value={ch[f] ?? null}
                                 meta={ch.meta?.[f]}
                                 auto={autoSource(country.id, f)}
                                 onSave={save}

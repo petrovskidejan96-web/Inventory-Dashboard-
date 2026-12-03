@@ -1,8 +1,15 @@
 import { Redis } from "@upstash/redis";
 import { defaultPackSize } from "./formulas";
 import seed from "@/data/inventory.seed.json";
-import type { CellSource, CellUpdate, InventoryDoc } from "./types";
-import { NUMERIC_FIELDS, SUPPLIER_NUMBER_FIELDS, SUPPLIER_TEXT_FIELDS } from "./types";
+import type { CellSource, CellUpdate, InventoryDoc, LegacyOtwField } from "./types";
+import {
+  COUNTRY_OTW,
+  LEGACY_OTW,
+  NUMERIC_FIELDS,
+  SUPPLIER_NUMBER_FIELDS,
+  SUPPLIER_TEXT_FIELDS,
+  legacyOtwTarget,
+} from "./types";
 
 const KEY = "inventory:v1";
 
@@ -17,8 +24,38 @@ export function storageConfigured(): boolean {
   return redis() !== null;
 }
 
+/**
+ * Replace the old OTW-1 / OTW-2 columns with the per-country OTW columns, keeping the numbers:
+ * OTW-1 → the country's first OTW column (US: AWD SEA, others: FBA SEA),
+ * OTW-2 → its second (US: AWD AIR, others: FBA AIR). Safe to run more than once.
+ */
+function convertLegacyOtw(doc: InventoryDoc) {
+  for (const c of doc.countries) {
+    const labels = c.columnLabels as unknown as Record<string, unknown>;
+    for (const f of LEGACY_OTW) delete labels[f];
+    for (const g of c.groups)
+      for (const ch of g.children) {
+        const row = ch as unknown as Record<string, unknown>;
+        const meta = (ch.meta ?? {}) as Record<string, unknown>;
+        for (const f of LEGACY_OTW) {
+          if (!(f in row)) continue;
+          const target = legacyOtwTarget(c.id, f as LegacyOtwField);
+          if (row[target] === undefined || row[target] === null) {
+            row[target] = row[f] ?? null;
+            if (meta[f]) meta[target] = meta[f];
+          }
+          delete row[f];
+          delete meta[f];
+        }
+        for (const f of COUNTRY_OTW[c.id]) if (row[f] === undefined) row[f] = null;
+        if (ch.meta) ch.meta = meta as typeof ch.meta;
+      }
+  }
+}
+
 function seedDoc(): InventoryDoc {
   const doc = structuredClone(seed) as unknown as InventoryDoc;
+  convertLegacyOtw(doc);
   for (const g of doc.supplier.groups)
     for (const it of g.children) if (it.packSize === undefined) it.packSize = defaultPackSize(g.name, it.name);
   return doc;
@@ -36,6 +73,7 @@ export async function loadDoc(): Promise<InventoryDoc> {
 
 /** Bring data saved by an older version up to date without losing edits. */
 function migrate(doc: InventoryDoc): InventoryDoc {
+  convertLegacyOtw(doc);
   const fresh = seedDoc();
   const seedChildren = new Map(
     fresh.countries.flatMap((c) => c.groups.flatMap((g) => g.children.map((ch) => [ch.id, ch] as const))),
@@ -79,7 +117,7 @@ export function validateUpdate(u: unknown): u is CellUpdate {
       return x.value === null || (typeof x.value === "string" && x.value.length <= 2000);
     return false;
   }
-  return (NUMERIC_FIELDS as readonly string[]).includes(x.field) && isNumber;
+  return ([...NUMERIC_FIELDS, ...LEGACY_OTW] as readonly string[]).includes(x.field) && isNumber;
 }
 
 /** Apply cell edits in place. An ASIN update hits every row with that ASIN on that tab. */
@@ -87,7 +125,17 @@ export function applyUpdates(doc: InventoryDoc, updates: CellUpdate[], source: C
   const at = new Date().toISOString();
   let applied = 0;
   const notFound: CellUpdate[] = [];
-  for (const u of updates) {
+  for (const raw of updates) {
+    // Old OTW-1 / OTW-2 names land in the country's first / second OTW column.
+    const u =
+      raw.country !== "SUPPLIER" && (LEGACY_OTW as readonly string[]).includes(raw.field)
+        ? ({ ...raw, field: legacyOtwTarget(raw.country, raw.field as LegacyOtwField) } as CellUpdate)
+        : raw;
+    // An OTW column the country doesn't have (e.g. 3rd Party Warehouse on USA) is refused.
+    if (u.country !== "SUPPLIER" && u.field.startsWith("otw") && !(COUNTRY_OTW[u.country] as string[]).includes(u.field)) {
+      notFound.push(raw);
+      continue;
+    }
     let hit = false;
     const groups =
       u.country === "SUPPLIER"
@@ -104,7 +152,7 @@ export function applyUpdates(doc: InventoryDoc, updates: CellUpdate[], source: C
         applied++;
       }
     }
-    if (!hit) notFound.push(u);
+    if (!hit) notFound.push(raw);
   }
   return { applied, notFound };
 }
