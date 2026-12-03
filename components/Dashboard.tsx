@@ -44,6 +44,8 @@ type TabId = Country["id"] | "SUPPLIER";
 type CellValue = number | string | null;
 type LocalEdits = Record<string, Record<string, CellValue>>;
 type SaveFn = (tab: TabId, rowId: string, field: string, value: CellValue) => void;
+/** A message shown in a modal. With onConfirm it asks (Save anyway / Cancel); without, it only informs. */
+type Popup = { title: string; lines: string[]; onConfirm?: () => void; confirmLabel?: string };
 
 const fmtInt = (v: number | null | undefined) => (typeof v === "number" ? Math.round(v).toLocaleString("en-US") : "");
 const fmtMonths = (v: number | null) => (v === null ? "—" : v.toFixed(2));
@@ -97,7 +99,7 @@ export default function Dashboard() {
   const [lowOnly, setLowOnly] = useState<null | "low" | "mid">(null);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [blocked, setBlocked] = useState<null | { title: string; lines: string[] }>(null);
+  const [blocked, setBlocked] = useState<null | Popup>(null);
   const [error, setError] = useState<string | null>(null);
 
   const flash = useCallback((msg: string) => {
@@ -188,6 +190,47 @@ export default function Dashboard() {
             (shared ? ` Units are shared by ${shared}.` : ""),
           "The value was not saved.",
         ].filter(Boolean),
+      };
+    },
+    [doc],
+  );
+
+  /**
+   * Future order: when the supplier already has stock for this product (Ready/Waiting for packing or
+   * Under production), say how much before saving a higher number. Only a warning — the user can save anyway.
+   */
+  const checkFuture = useCallback(
+    (countryLabel: string, child: Child, next: number | null): null | Popup => {
+      if (!doc || next === null || next <= (child.futureOrder ?? 0)) return null; // lowering is always fine
+      const key = productKey(child);
+      const item = doc.supplier?.groups.flatMap((g) => g.children).find((i) => productKey(i) === key);
+      if (!item) return null;
+      const { ofItem, totals } = supplierPools(doc);
+      const pool = ofItem.get(item.id);
+      const members = pool?.members ?? [item];
+      const ready = members.reduce((s, m) => s + (m.ready ?? 0), 0);
+      const production = members.reduce((s, m) => s + (m.underProduction ?? 0), 0);
+      if (ready + production <= 0) return null; // nothing at the supplier: no need to warn
+      const pack = packSizeOf(item);
+      const available = pool ? pool.total : ready + production; // after Sending Inventory, all MP
+      const otherFutureUnits =
+        members.reduce((s, m) => s + (totals.futureOrder.get(productKey(m)) ?? 0) * packSizeOf(m), 0) -
+        (child.futureOrder ?? 0) * pack;
+      const packs = (units: number) => Math.max(0, Math.floor(units / pack));
+      const asPacks = (units: number) =>
+        pack > 1 ? `${fmtInt(units)} single units (= ${fmtInt(packs(units))} × ${pack} pack)` : fmtInt(units);
+      const shared = members.length > 1 ? members.map((m) => m.name).join(", ") : null;
+      return {
+        title: "Supplier already has stock",
+        lines: [
+          `You entered a Future order of ${fmtInt(next)} for ${child.name} (${countryLabel}).`,
+          `The supplier already has: Ready/Waiting for packing ${asPacks(ready)} · Under production ${asPacks(production)}.`,
+          `Total Inventory Supplier after Sending Inventory (all marketplaces): ${asPacks(available)}.`,
+          otherFutureUnits > 0 ? `Future orders already entered on other rows/marketplaces: ${asPacks(otherFutureUnits)}.` : "",
+          shared ? `These units are shared by ${shared}.` : "",
+          "Save this Future order anyway?",
+        ].filter(Boolean),
+        confirmLabel: "Save anyway",
       };
     },
     [doc],
@@ -305,6 +348,7 @@ export default function Dashboard() {
           toggle={toggle}
           onSave={save}
           checkSending={checkSending}
+          checkFuture={checkFuture}
           onBlocked={setBlocked}
         />
       ) : (
@@ -348,9 +392,27 @@ export default function Dashboard() {
               <p key={i}>{l}</p>
             ))}
             <div className="modal-actions">
-              <button className="btn primary" onClick={() => setBlocked(null)}>
-                OK
-              </button>
+              {blocked.onConfirm ? (
+                <>
+                  <button className="btn" onClick={() => setBlocked(null)} autoFocus>
+                    Cancel
+                  </button>
+                  <button
+                    className="btn primary"
+                    onClick={() => {
+                      const go = blocked.onConfirm!;
+                      setBlocked(null);
+                      go();
+                    }}
+                  >
+                    {blocked.confirmLabel ?? "Save"}
+                  </button>
+                </>
+              ) : (
+                <button className="btn primary" onClick={() => setBlocked(null)}>
+                  OK
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -371,6 +433,7 @@ function CountryView({
   toggle,
   onSave,
   checkSending,
+  checkFuture,
   onBlocked,
 }: {
   country: Country;
@@ -381,8 +444,9 @@ function CountryView({
   setOpen: (s: Set<string>) => void;
   toggle: (id: string) => void;
   onSave: SaveFn;
-  checkSending: (countryLabel: string, child: Child, next: number | null) => null | { title: string; lines: string[] };
-  onBlocked: (msg: { title: string; lines: string[] }) => void;
+  checkSending: (countryLabel: string, child: Child, next: number | null) => null | Popup;
+  checkFuture: (countryLabel: string, child: Child, next: number | null) => null | Popup;
+  onBlocked: (msg: Popup) => void;
 }) {
   const labels = country.columnLabels;
   const COLUMNS = columnsFor(country);
@@ -428,6 +492,14 @@ function CountryView({
       const problem = child ? checkSending(country.label, child, value as number | null) : null;
       if (problem) {
         onBlocked(problem);
+        return;
+      }
+    }
+    if (field === "futureOrder") {
+      const child = country.groups.flatMap((g) => g.children).find((c) => c.id === rowId);
+      const notice = child ? checkFuture(country.label, child, value as number | null) : null;
+      if (notice) {
+        onBlocked({ ...notice, onConfirm: () => onSave(country.id, rowId, field, value) });
         return;
       }
     }

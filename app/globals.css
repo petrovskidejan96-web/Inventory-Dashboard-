@@ -188,7 +188,7 @@ table.sheet.wide { min-width: 1380px; }
 }
 .modal h2 { margin: 0 0 10px; font-size: 17px; color: var(--low-ink); }
 .modal p { margin: 0 0 8px; line-height: 1.45; }
-.modal-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .sheet td.m.total .shared { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-top: 1px; }
 
 /* ── column bands + On-the-way columns ── */
