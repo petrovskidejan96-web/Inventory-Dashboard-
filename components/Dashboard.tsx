@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   monthsAmazon,
+  monthsFba,
   monthsTotal,
   pipeline,
   productKey,
@@ -451,7 +452,9 @@ function CountryView({
   const labels = country.columnLabels;
   const COLUMNS = columnsFor(country);
   const otwCount = COUNTRY_OTW[country.id].length;
-  const colCount = 2 + COLUMNS.length + 2 + AFTER_COLUMNS.length;
+  /** UK only: an extra Month to stock column, Amazon + OTW to FBA (SEA + AIR), after the total one. */
+  const showFba = country.id === "UK";
+  const colCount = 2 + COLUMNS.length + 2 + (country.id === "UK" ? 1 : 0) + AFTER_COLUMNS.length;
   const q = query.trim().toLowerCase();
   const filtering = Boolean(q || lowOnly);
 
@@ -569,6 +572,7 @@ function CountryView({
             ))}
             <col style={{ width: 100 }} />
             <col style={{ width: 100 }} />
+            {showFba && <col style={{ width: 110 }} />}
             {AFTER_COLUMNS.map((c) => (
               <col key={c.field} style={{ width: 88 }} />
             ))}
@@ -585,7 +589,7 @@ function CountryView({
               <th colSpan={otwCount} className="band otw">
                 On the way
               </th>
-              <th colSpan={1 + 2} className="band formula">
+              <th colSpan={1 + 2 + (showFba ? 1 : 0)} className="band formula">
                 Sales &amp; month to stock
               </th>
               <th colSpan={AFTER_COLUMNS.length} className="band manual">
@@ -610,6 +614,12 @@ function CountryView({
                 {labels.monthsTotal}
                 <span className="src">(stock + all OTW) ÷ {labels.last30}</span>
               </th>
+              {showFba && (
+                <th className="formula">
+                  Month to stock - Current stock + OTW to FBA
+                  <span className="src">(Amazon + OTW - FBA SEA + AIR) ÷ {labels.last30}</span>
+                </th>
+              )}
               {AFTER_COLUMNS.map((c) => (
                 <th key={c.field} className="manual">
                   {c.label}
@@ -632,6 +642,7 @@ function CountryView({
               const totChild = tot as unknown as Child;
               const mA = monthsAmazon(totChild);
               const mT = monthsTotal(totChild);
+              const mF = monthsFba(totChild);
               return (
                 <Fragment key={g.id}>
                   <tr className={`parent ${isOpen ? "open" : ""}`} onClick={() => toggle(g.id)}>
@@ -647,6 +658,7 @@ function CountryView({
                     ))}
                     <td className={`m ${stockLevel(mA)}`}>{fmtMonths(mA)}</td>
                     <td className={`m ${stockLevel(mT)}`}>{fmtMonths(mT)}</td>
+                    {showFba && <td className={`m ${stockLevel(mF)}`}>{fmtMonths(mF)}</td>}
                     {AFTER_COLUMNS.map((c) => (
                       <td key={c.field} className="num">
                         {fmtInt(tot[c.field]) || ""}
@@ -657,6 +669,7 @@ function CountryView({
                     g.children.map((ch) => {
                       const a = monthsAmazon(ch);
                       const t = monthsTotal(ch);
+                      const fb = monthsFba(ch);
                       return (
                         <tr className="child" key={ch.id}>
                           <td className="items">{ch.name}</td>
@@ -678,6 +691,7 @@ function CountryView({
                           ))}
                           <td className={`m ${stockLevel(a)}`}>{ch.asin ? fmtMonths(a) : ""}</td>
                           <td className={`m ${stockLevel(t)}`}>{ch.asin ? fmtMonths(t) : ""}</td>
+                          {showFba && <td className={`m ${stockLevel(fb)}`}>{ch.asin ? fmtMonths(fb) : ""}</td>}
                           {AFTER_COLUMNS.map((c) => (
                             <td key={c.field} className="num manual-col">
                               <NumberCell
