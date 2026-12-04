@@ -8,7 +8,7 @@
  */
 import { NextResponse } from "next/server";
 import { hasBasicAuth, hasIngestToken, hasIngestTokenInUrl, ingestToken } from "@/lib/auth";
-import { monthsAmazon, monthsTotal, otwTotal, packSizeOf, productKey, supplierNewOrder, supplierPools } from "@/lib/formulas";
+import { monthsAmazon, monthsFba, monthsTotal, otwTotal, packSizeOf, productKey, supplierNewOrder, supplierPools } from "@/lib/formulas";
 import { applyUpdates, loadDoc, saveDoc, storageConfigured, validateUpdate } from "@/lib/store";
 import {
   COUNTRY_OTW,
@@ -38,7 +38,8 @@ const TOOLS = [
     description:
       "Read the inventory dashboard: every parent with its child products, the columns Amazon, External Warehouse, " +
       "receiving, the country's on-the-way (OTW) columns, otwTotal, Last 30 days sales, and the two Month-to-stock formulas " +
-      "(total = Amazon + External Warehouse + receiving + all OTW). OTW columns per country — " + OTW_HELP + ".",
+      "(total = Amazon + External Warehouse + receiving + all OTW). UK rows also have monthsToStockCurrentPlusOtwToFba = " +
+      "(Amazon + otwFbaSea + otwFbaAir) / last30. OTW columns per country — " + OTW_HELP + ".",
     inputSchema: {
       type: "object",
       properties: { country: { type: "string", enum: COUNTRY_ENUM, description: "Limit to one country section." } },
@@ -135,6 +136,7 @@ function flatten(doc: InventoryDoc, country?: string) {
           last30: ch.last30,
           monthsToStockAmazon: round(monthsAmazon(ch)),
           monthsToStockTotal: round(monthsTotal(ch)),
+          ...(c.id === "UK" ? { monthsToStockCurrentPlusOtwToFba: round(monthsFba(ch)) } : {}),
           sendingInventory: ch.sending ?? null,
           futureOrder: ch.futureOrder ?? null,
         })),

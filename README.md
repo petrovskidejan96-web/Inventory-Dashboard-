@@ -13,6 +13,7 @@ with the same columns as the sheet and the two Month-to-stock formulas calculate
 | Last 30 days sales | SP-API · **Business Reports** (Sales & Traffic, Units Ordered, child ASIN, last 30 full days) |
 | Month to stock only Amazon inventory | `Amazon ÷ Last 30 days sales` |
 | Month to stock by the last 30 days | `(Amazon + External Warehouse + receiving + all OTW columns) ÷ Last 30 days sales` |
+| Month to stock - Current stock + OTW to FBA (**UK only**) | `(Amazon + OTW - FBA (SEA) + OTW - FBA (AIR)) ÷ Last 30 days sales` |
 
 **OTW columns per tab**
 

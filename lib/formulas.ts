@@ -26,6 +26,13 @@ export function monthsTotal(c: Child): number | null {
   return pipeline(c) / sales;
 }
 
+/** UK only: Month to stock - Current stock + OTW to FBA  =  (Amazon + OTW - FBA (SEA) + OTW - FBA (AIR)) / Last 30 days sales. */
+export function monthsFba(c: Partial<Child>): number | null {
+  const sales = n(c.last30);
+  if (sales <= 0) return null;
+  return (n(c.amazon) + n(c.otwFbaSea) + n(c.otwFbaAir)) / sales;
+}
+
 /** Same thresholds as the sheet's conditional formatting on columns I and J. */
 export function stockLevel(months: number | null): "low" | "mid" | "ok" | "none" {
   if (months === null) return "none";
