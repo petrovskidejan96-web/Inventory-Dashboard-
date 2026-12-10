@@ -101,6 +101,16 @@ export default function Dashboard() {
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<null | Popup>(null);
+  const backdropDown = useRef(false);
+  // Esc closes a popup (= Cancel), wherever the focus is.
+  useEffect(() => {
+    if (!blocked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBlocked(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [blocked]);
   const [error, setError] = useState<string | null>(null);
 
   const flash = useCallback((msg: string) => {
@@ -386,8 +396,19 @@ export default function Dashboard() {
 
       {toast && <div className="toast">{toast}</div>}
       {blocked && (
-        <div className="modal-backdrop" onClick={() => setBlocked(null)}>
-          <div className="modal" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="modal-backdrop"
+          // A click outside closes only an info popup, and only when the click started outside too:
+          // the popup opens on blur, often in the middle of a click on another cell.
+          onMouseDown={(e) => {
+            backdropDown.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (!blocked.onConfirm && backdropDown.current && e.target === e.currentTarget) setBlocked(null);
+            backdropDown.current = false;
+          }}
+        >
+          <div className="modal" role="alertdialog" aria-modal="true">
             <h2>⚠️ {blocked.title}</h2>
             {blocked.lines.map((l, i) => (
               <p key={i}>{l}</p>
@@ -395,11 +416,12 @@ export default function Dashboard() {
             <div className="modal-actions">
               {blocked.onConfirm ? (
                 <>
-                  <button className="btn" onClick={() => setBlocked(null)} autoFocus>
+                  <button className="btn" onClick={() => setBlocked(null)}>
                     Cancel
                   </button>
                   <button
                     className="btn primary"
+                    autoFocus
                     onClick={() => {
                       const go = blocked.onConfirm!;
                       setBlocked(null);
@@ -410,7 +432,7 @@ export default function Dashboard() {
                   </button>
                 </>
               ) : (
-                <button className="btn primary" onClick={() => setBlocked(null)}>
+                <button className="btn primary" autoFocus onClick={() => setBlocked(null)}>
                   OK
                 </button>
               )}
@@ -1037,14 +1059,23 @@ function NumberCell({
         inputMode="numeric"
         value={draft ?? fmtInt(value)}
         onFocus={(e) => {
-          setDraft(value === null ? "" : String(value));
+          const start = value === null ? "" : String(value);
+          setDraft(start);
           const el = e.target;
-          requestAnimationFrame(() => el.select());
+          // Select the old number so typing replaces it — but not if typing already started,
+          // or the first digit would be selected and overwritten (1000 → 000).
+          requestAnimationFrame(() => {
+            if (el.value === start) el.select();
+          });
         }}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "Enter") {
+            // Stop this Enter from also pressing a button in a popup that the save may open.
+            e.preventDefault();
+            (e.target as HTMLInputElement).blur();
+          }
           if (e.key === "Escape") {
             cancelled.current = true;
             (e.target as HTMLInputElement).blur();
@@ -1099,7 +1130,11 @@ function TextCell({
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "Enter") {
+            // Stop this Enter from also pressing a button in a popup that the save may open.
+            e.preventDefault();
+            (e.target as HTMLInputElement).blur();
+          }
           if (e.key === "Escape") {
             cancelled.current = true;
             (e.target as HTMLInputElement).blur();
