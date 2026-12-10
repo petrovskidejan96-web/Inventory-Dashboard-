@@ -1,5 +1,5 @@
 import { Redis } from "@upstash/redis";
-import { defaultPackSize } from "./formulas";
+import { defaultPackSize, productKey } from "./formulas";
 import seed from "@/data/inventory.seed.json";
 import type { CellSource, CellUpdate, InventoryDoc, LegacyOtwField } from "./types";
 import {
@@ -56,6 +56,7 @@ function convertLegacyOtw(doc: InventoryDoc) {
 function seedDoc(): InventoryDoc {
   const doc = structuredClone(seed) as unknown as InventoryDoc;
   convertLegacyOtw(doc);
+  addMissingSupplierRows(doc);
   for (const g of doc.supplier.groups)
     for (const it of g.children) if (it.packSize === undefined) it.packSize = defaultPackSize(g.name, it.name);
   return doc;
@@ -86,9 +87,50 @@ function migrate(doc: InventoryDoc): InventoryDoc {
         if (ch.futureOrder === undefined) ch.futureOrder = s?.futureOrder ?? null;
       }
   if (!doc.supplier) doc.supplier = fresh.supplier;
+  addMissingSupplierRows(doc);
   for (const g of doc.supplier.groups)
     for (const it of g.children) if (it.packSize === undefined) it.packSize = defaultPackSize(g.name, it.name);
   return doc;
+}
+
+const NEW_SUPPLIER_GROUP = { id: "S-added", name: "Added from marketplace tabs" };
+const groupKey = (name: string) => name.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Every product with an ASIN on a marketplace tab gets a row on the Supplier Inventory tab.
+ * Rows added to a tab later (by hand or with add_product) are put under the supplier group with the
+ * same name as their group on that tab, or under "Added from marketplace tabs". Runs on every load;
+ * the ids are fixed, so a row is added once.
+ */
+export function addMissingSupplierRows(doc: InventoryDoc) {
+  if (!doc.supplier) return;
+  const known = new Set(doc.supplier.groups.flatMap((g) => g.children.map(productKey)));
+  for (const c of doc.countries)
+    for (const g of c.groups)
+      for (const ch of g.children) {
+        if (!ch.asin) continue;
+        const key = productKey(ch);
+        if (known.has(key)) continue;
+        known.add(key);
+        let group = doc.supplier.groups.find((sg) => groupKey(sg.name) === groupKey(g.name));
+        if (!group) {
+          group = doc.supplier.groups.find((sg) => sg.id === NEW_SUPPLIER_GROUP.id);
+          if (!group) {
+            group = { ...NEW_SUPPLIER_GROUP, children: [] };
+            doc.supplier.groups.push(group);
+          }
+        }
+        group.children.push({
+          id: `S-${c.id}-${ch.asin}`,
+          name: ch.name,
+          asin: ch.asin,
+          ready: null,
+          underProduction: null,
+          packSize: defaultPackSize(group.name, ch.name),
+          supplierName: null,
+          supplierLink: null,
+        });
+      }
 }
 
 export async function saveDoc(doc: InventoryDoc): Promise<void> {
