@@ -194,7 +194,7 @@ table.sheet.wide { min-width: 1380px; }
 /* ── column bands + On-the-way columns ── */
 .sheet thead tr.group-head th { height: 30px; padding: 0 6px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .sheet thead tr.group-head th.items { text-transform: none; letter-spacing: 0; font-size: 12px; color: inherit; }
-.sheet thead tr:not(.group-head) th { top: 30px; }
+.sheet thead tr.group-head ~ tr th { top: 30px; } /* only under the band row (country tabs) */
 .sheet th.band { border-bottom: 2px solid var(--line-strong); }
 .sheet th.otw { background: #e6f4ea; }
 .sheet th.band.otw { border-bottom-color: #34a853; color: #137333; }
