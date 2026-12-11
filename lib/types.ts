@@ -52,6 +52,7 @@ export const NUMERIC_FIELDS = [
   "receiving",
   ...OTW_FIELDS,
   "last30",
+  "last90",
   "sending",
   "futureOrder",
 ] as const;
@@ -70,6 +71,7 @@ export type SupplierField = SupplierNumberField | SupplierTextField;
 export function autoSource(country: string, field: NumericField): string | null {
   if (field === "amazon") return "Amazon MCP · FBA available + FC processing";
   if (field === "last30") return "Amazon MCP · units ordered";
+  if (field === "last90") return "Amazon MCP · units ordered";
   if (field === "externalWarehouse" && country === "US") return "Amazon MCP · AWD available";
   if ((PROBOXX_OTW as readonly string[]).includes(field)) return "Proboxx MCP";
   return null;
@@ -95,6 +97,8 @@ export interface Child {
   otw3plAir?: number | null;
   otw3plToFba?: number | null;
   last30: number | null;
+  /** Units ordered in the last 90 days (Month to stock 90-day columns use it ÷ 3). */
+  last90?: number | null;
   /** Sending Inventory — typed in. Subtracted from the supplier's stock on the Supplier tab. */
   sending: number | null;
   /** Future order — typed in. Summed over all marketplaces on the Supplier tab. */

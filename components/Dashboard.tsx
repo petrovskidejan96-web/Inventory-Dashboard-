@@ -30,10 +30,31 @@ import {
 const DOMAINS: Record<string, string> = { US: "amazon.com", UK: "amazon.co.uk", EU: "amazon.de", CA: "amazon.ca" };
 
 /** Number columns before the two Month-to-stock formulas: stock, the country's OTW columns, sales. */
-const columnsFor = (c: Country): NumericField[] => ["amazon", "externalWarehouse", "receiving", ...COUNTRY_OTW[c.id], "last30"];
+const columnsFor = (c: Country): NumericField[] => ["amazon", "externalWarehouse", "receiving", ...COUNTRY_OTW[c.id], "last30", "last90"];
+const LAST90_LABEL = "Last 90 days sales";
+
+/** The Month to stock formula columns, 30-day ones first, then the same on 90-day sales (÷ 3). UK adds the FBA one. */
+type MonthCol = { key: string; label: string; src: string; fn: (c: Partial<Child>) => number | null };
+const monthColumnsFor = (c: Country): MonthCol[] => {
+  const l = c.columnLabels;
+  const s90 = `(${LAST90_LABEL} ÷ 3)`;
+  const cols: MonthCol[] = [
+    { key: "a30", label: l.monthsAmazon, src: `Amazon ÷ ${l.last30}`, fn: (x) => monthsAmazon(x, 30) },
+    { key: "t30", label: l.monthsTotal, src: `(stock + all OTW) ÷ ${l.last30}`, fn: (x) => monthsTotal(x, 30) },
+  ];
+  if (c.id === "UK")
+    cols.push({ key: "f30", label: "Month to stock - Current stock + OTW to FBA", src: `(Amazon + OTW - FBA SEA + AIR) ÷ ${l.last30}`, fn: (x) => monthsFba(x, 30) });
+  cols.push(
+    { key: "a90", label: "Month to stock only Amazon inventory (90 days)", src: `Amazon ÷ ${s90}`, fn: (x) => monthsAmazon(x, 90) },
+    { key: "t90", label: "Month to stock by the last 90 days", src: `(stock + all OTW) ÷ ${s90}`, fn: (x) => monthsTotal(x, 90) },
+  );
+  if (c.id === "UK")
+    cols.push({ key: "f90", label: "Month to stock - Current stock + OTW to FBA (90 days)", src: `(Amazon + OTW - FBA SEA + AIR) ÷ ${s90}`, fn: (x) => monthsFba(x, 90) });
+  return cols;
+};
 const isOtw = (f: NumericField): f is OtwField => f in OTW_LABELS;
 const columnLabel = (c: Country, f: NumericField) =>
-  isOtw(f) ? OTW_LABELS[f] : String(c.columnLabels[f as keyof Country["columnLabels"]] ?? f);
+  isOtw(f) ? OTW_LABELS[f] : f === "last90" ? LAST90_LABEL : String(c.columnLabels[f as keyof Country["columnLabels"]] ?? f);
 /** Typed-in columns shown after the two Month-to-stock formulas. */
 const AFTER_COLUMNS: { field: NumericField; label: string }[] = [
   { field: "sending", label: "Sending Inventory" },
@@ -474,9 +495,8 @@ function CountryView({
   const labels = country.columnLabels;
   const COLUMNS = columnsFor(country);
   const otwCount = COUNTRY_OTW[country.id].length;
-  /** UK only: an extra Month to stock column, Amazon + OTW to FBA (SEA + AIR), after the total one. */
-  const showFba = country.id === "UK";
-  const colCount = 2 + COLUMNS.length + 2 + (country.id === "UK" ? 1 : 0) + AFTER_COLUMNS.length;
+  const MONTHS = monthColumnsFor(country);
+  const colCount = 2 + COLUMNS.length + MONTHS.length + AFTER_COLUMNS.length;
   const q = query.trim().toLowerCase();
   const filtering = Boolean(q || lowOnly);
 
@@ -592,9 +612,9 @@ function CountryView({
             {COLUMNS.map((f) => (
               <col key={f} style={{ width: isOtw(f) ? 96 : 88 }} />
             ))}
-            <col style={{ width: 100 }} />
-            <col style={{ width: 100 }} />
-            {showFba && <col style={{ width: 110 }} />}
+            {MONTHS.map((m) => (
+              <col key={m.key} style={{ width: 104 }} />
+            ))}
             {AFTER_COLUMNS.map((c) => (
               <col key={c.field} style={{ width: 88 }} />
             ))}
@@ -611,7 +631,7 @@ function CountryView({
               <th colSpan={otwCount} className="band otw">
                 On the way
               </th>
-              <th colSpan={1 + 2 + (showFba ? 1 : 0)} className="band formula">
+              <th colSpan={2 + MONTHS.length} className="band formula">
                 Sales &amp; month to stock
               </th>
               <th colSpan={AFTER_COLUMNS.length} className="band manual">
@@ -628,20 +648,12 @@ function CountryView({
                   </th>
                 );
               })}
-              <th className="formula">
-                {labels.monthsAmazon}
-                <span className="src">Amazon ÷ {labels.last30}</span>
-              </th>
-              <th className="formula">
-                {labels.monthsTotal}
-                <span className="src">(stock + all OTW) ÷ {labels.last30}</span>
-              </th>
-              {showFba && (
-                <th className="formula">
-                  Month to stock - Current stock + OTW to FBA
-                  <span className="src">(Amazon + OTW - FBA SEA + AIR) ÷ {labels.last30}</span>
+              {MONTHS.map((m) => (
+                <th key={m.key} className={`formula ${m.key.endsWith("90") ? "d90" : ""}`}>
+                  {m.label}
+                  <span className="src">{m.src}</span>
                 </th>
-              )}
+              ))}
               {AFTER_COLUMNS.map((c) => (
                 <th key={c.field} className="manual">
                   {c.label}
@@ -662,9 +674,6 @@ function CountryView({
               const isOpen = open.has(g.id) || filtering;
               const tot = sumChildren(g.all.filter((c) => c.asin));
               const totChild = tot as unknown as Child;
-              const mA = monthsAmazon(totChild);
-              const mT = monthsTotal(totChild);
-              const mF = monthsFba(totChild);
               return (
                 <Fragment key={g.id}>
                   <tr className={`parent ${isOpen ? "open" : ""}`} onClick={() => toggle(g.id)}>
@@ -678,9 +687,14 @@ function CountryView({
                         {fmtInt(tot[f])}
                       </td>
                     ))}
-                    <td className={`m ${stockLevel(mA)}`}>{fmtMonths(mA)}</td>
-                    <td className={`m ${stockLevel(mT)}`}>{fmtMonths(mT)}</td>
-                    {showFba && <td className={`m ${stockLevel(mF)}`}>{fmtMonths(mF)}</td>}
+                    {MONTHS.map((m) => {
+                      const v = m.fn(totChild);
+                      return (
+                        <td key={m.key} className={`m ${stockLevel(v)}`}>
+                          {fmtMonths(v)}
+                        </td>
+                      );
+                    })}
                     {AFTER_COLUMNS.map((c) => (
                       <td key={c.field} className="num">
                         {fmtInt(tot[c.field]) || ""}
@@ -689,9 +703,6 @@ function CountryView({
                   </tr>
                   {isOpen &&
                     g.children.map((ch) => {
-                      const a = monthsAmazon(ch);
-                      const t = monthsTotal(ch);
-                      const fb = monthsFba(ch);
                       return (
                         <tr className="child" key={ch.id}>
                           <td className="items">{ch.name}</td>
@@ -711,9 +722,14 @@ function CountryView({
                               />
                             </td>
                           ))}
-                          <td className={`m ${stockLevel(a)}`}>{ch.asin ? fmtMonths(a) : ""}</td>
-                          <td className={`m ${stockLevel(t)}`}>{ch.asin ? fmtMonths(t) : ""}</td>
-                          {showFba && <td className={`m ${stockLevel(fb)}`}>{ch.asin ? fmtMonths(fb) : ""}</td>}
+                          {MONTHS.map((m) => {
+                            const v = m.fn(ch);
+                            return (
+                              <td key={m.key} className={`m ${stockLevel(v)}`}>
+                                {ch.asin ? fmtMonths(v) : ""}
+                              </td>
+                            );
+                          })}
                           {AFTER_COLUMNS.map((c) => (
                             <td key={c.field} className="num manual-col">
                               <NumberCell
