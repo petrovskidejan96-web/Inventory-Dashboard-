@@ -202,3 +202,5 @@ table.sheet.wide { min-width: 1380px; }
 .sheet tr.parent td.otw-col { background: #edf6ef; }
 .sheet th.band.formula { border-bottom-color: #4285f4; }
 .sheet th.band.manual { border-bottom-color: #f9ab00; }
+/* 90-day Month to stock columns: a slightly different header so they read apart from the 30-day ones */
+.sheet th.formula.d90 { background: #eef1fb; }

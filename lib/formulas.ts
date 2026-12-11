@@ -2,9 +2,17 @@ import { NUMERIC_FIELDS, OTW_FIELDS, type Child, type NumericField, type Country
 
 const n = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
-/** Month to stock only Amazon inventory  =  Amazon / Last 30 days sales  (sheet column I). */
-export function monthsAmazon(c: Pick<Child, "amazon" | "last30">): number | null {
-  const sales = n(c.last30);
+/** Which sales the Month to stock columns divide by: the last 30 days, or the monthly average of the last 90 days. */
+export type SalesBasis = 30 | 90;
+
+/** Monthly sales: Last 30 days sales, or Last 90 days sales ÷ 3. */
+export function monthlySales(c: Partial<Child>, basis: SalesBasis = 30): number {
+  return basis === 90 ? n(c.last90) / 3 : n(c.last30);
+}
+
+/** Month to stock only Amazon inventory  =  Amazon / monthly sales  (sheet column I). */
+export function monthsAmazon(c: Partial<Child>, basis: SalesBasis = 30): number | null {
+  const sales = monthlySales(c, basis);
   if (sales <= 0) return null;
   return n(c.amazon) / sales;
 }
@@ -19,16 +27,16 @@ export function pipeline(c: Partial<Child>): number {
   return n(c.amazon) + n(c.externalWarehouse) + n(c.receiving) + otwTotal(c);
 }
 
-/** Month to stock by the last 30 days  =  total pipeline / Last 30 days sales. */
-export function monthsTotal(c: Child): number | null {
-  const sales = n(c.last30);
+/** Month to stock by the last 30 (or 90) days  =  total pipeline / monthly sales. */
+export function monthsTotal(c: Partial<Child>, basis: SalesBasis = 30): number | null {
+  const sales = monthlySales(c, basis);
   if (sales <= 0) return null;
   return pipeline(c) / sales;
 }
 
-/** UK only: Month to stock - Current stock + OTW to FBA  =  (Amazon + OTW - FBA (SEA) + OTW - FBA (AIR)) / Last 30 days sales. */
-export function monthsFba(c: Partial<Child>): number | null {
-  const sales = n(c.last30);
+/** UK only: Month to stock - Current stock + OTW to FBA  =  (Amazon + OTW - FBA (SEA) + OTW - FBA (AIR)) / monthly sales. */
+export function monthsFba(c: Partial<Child>, basis: SalesBasis = 30): number | null {
+  const sales = monthlySales(c, basis);
   if (sales <= 0) return null;
   return (n(c.amazon) + n(c.otwFbaSea) + n(c.otwFbaAir)) / sales;
 }

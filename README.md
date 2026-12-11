@@ -14,6 +14,8 @@ with the same columns as the sheet and the two Month-to-stock formulas calculate
 | Month to stock only Amazon inventory | `Amazon ÷ Last 30 days sales` |
 | Month to stock by the last 30 days | `(Amazon + External Warehouse + receiving + all OTW columns) ÷ Last 30 days sales` |
 | Month to stock - Current stock + OTW to FBA (**UK only**) | `(Amazon + OTW - FBA (SEA) + OTW - FBA (AIR)) ÷ Last 30 days sales` |
+| Last 90 days sales | units ordered in the last 90 days (daily sync from Sellerboard) |
+| Month to stock … (90 days) | the same three formulas with monthly sales = `Last 90 days sales ÷ 3` instead of Last 30 days sales |
 
 **OTW columns per tab**
 

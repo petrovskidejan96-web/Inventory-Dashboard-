@@ -39,7 +39,7 @@ const TOOLS = [
       "Read the inventory dashboard: every parent with its child products, the columns Amazon, External Warehouse, " +
       "receiving, the country's on-the-way (OTW) columns, otwTotal, Last 30 days sales, and the two Month-to-stock formulas " +
       "(total = Amazon + External Warehouse + receiving + all OTW). UK rows also have monthsToStockCurrentPlusOtwToFba = " +
-      "(Amazon + otwFbaSea + otwFbaAir) / last30. OTW columns per country — " + OTW_HELP + ".",
+      "(Amazon + otwFbaSea + otwFbaAir) / last30. The ...90 versions use monthly sales = last90 / 3 instead of last30. OTW columns per country — " + OTW_HELP + ".",
     inputSchema: {
       type: "object",
       properties: { country: { type: "string", enum: COUNTRY_ENUM, description: "Limit to one country section." } },
@@ -69,7 +69,7 @@ const TOOLS = [
     name: "update_inventory",
     description:
       "Write numbers into the dashboard. Identify a row by ASIN (updates every row with that ASIN in the country) " +
-      "or by row id. Country tabs (US/UK/EU/CA) take fields: amazon, externalWarehouse, receiving, last30, sending, futureOrder, " +
+      "or by row id. Country tabs (US/UK/EU/CA) take fields: amazon, externalWarehouse, receiving, last30, last90 (units ordered in the last 90 days), sending, futureOrder, " +
       "plus that country's OTW columns — " + OTW_HELP + ". " +
       "Proboxx sea/air freight goes in the (SEA)/(AIR) columns; 'to FBA' columns are transfers from AWD or the 3rd party warehouse into FBA. " +
       "Old names otw1/otw2 still work and go to the country's first/second OTW column. " +
@@ -134,9 +134,13 @@ function flatten(doc: InventoryDoc, country?: string) {
           ...Object.fromEntries(COUNTRY_OTW[c.id].map((f) => [f, ch[f] ?? null])),
           otwTotal: otwTotal(ch),
           last30: ch.last30,
+          last90: ch.last90 ?? null,
           monthsToStockAmazon: round(monthsAmazon(ch)),
           monthsToStockTotal: round(monthsTotal(ch)),
           ...(c.id === "UK" ? { monthsToStockCurrentPlusOtwToFba: round(monthsFba(ch)) } : {}),
+          monthsToStockAmazon90: round(monthsAmazon(ch, 90)),
+          monthsToStockTotal90: round(monthsTotal(ch, 90)),
+          ...(c.id === "UK" ? { monthsToStockCurrentPlusOtwToFba90: round(monthsFba(ch, 90)) } : {}),
           sendingInventory: ch.sending ?? null,
           futureOrder: ch.futureOrder ?? null,
         })),
@@ -199,7 +203,7 @@ async function callTool(name: string, args: Record<string, unknown>) {
     const sourceOf = (u: CellUpdate) =>
       u.country === "SUPPLIER"
         ? "api"
-        : u.field === "amazon" || u.field === "last30" || u.field === "externalWarehouse"
+        : u.field === "amazon" || u.field === "last30" || u.field === "last90" || u.field === "externalWarehouse"
           ? "amazon"
           : (PROBOXX_OTW as string[]).includes(
                 (LEGACY_OTW as readonly string[]).includes(u.field) ? legacyOtwTarget(u.country, u.field as LegacyOtwField) : u.field,
@@ -246,7 +250,7 @@ async function callTool(name: string, args: Record<string, unknown>) {
       asin,
       amazon: null, externalWarehouse: null, receiving: null,
       ...Object.fromEntries(COUNTRY_OTW[country.id].map((f) => [f, null])),
-      last30: null, sending: null, futureOrder: null,
+      last30: null, last90: null, sending: null, futureOrder: null,
     };
     group.children.push(child);
     await saveDoc(doc);
