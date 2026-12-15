@@ -19,6 +19,7 @@ import {
   COUNTRY_OTW,
   OTW_LABELS,
   type CellMeta,
+  type CellUpdate,
   type Child,
   type Country,
   type InventoryDoc,
@@ -26,6 +27,7 @@ import {
   type OtwField,
   type SupplierItem,
 } from "@/lib/types";
+import { RickeyUpload } from "./RickeyUpload";
 
 const DOMAINS: Record<string, string> = { US: "amazon.com", UK: "amazon.co.uk", EU: "amazon.de", CA: "amazon.ca" };
 
@@ -187,6 +189,41 @@ export default function Dashboard() {
       }
     },
     [doc, persistent, flash, load],
+  );
+
+  /** Several cells at once (e.g. a supplier file upload). Returns true when saved. */
+  const saveMany = useCallback(
+    async (updates: CellUpdate[]): Promise<boolean> => {
+      if (!doc || updates.length === 0) return true;
+      if (!persistent) {
+        const next = structuredClone(doc);
+        const edits = readLocal();
+        for (const u of updates) {
+          if (!u.id) continue;
+          eachRow(next, (row) => {
+            if (row.id !== u.id) return;
+            (row as unknown as Record<string, unknown>)[u.field] = u.value;
+          });
+          edits[u.id] = { ...(edits[u.id] ?? {}), [u.field]: u.value as CellValue };
+        }
+        writeLocal(edits);
+        setDoc(next);
+        return true;
+      }
+      const res = await fetch("/api/inventory", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ updates }),
+      });
+      if (!res.ok) {
+        flash("Couldn't save the upload — nothing was changed.");
+        return false;
+      }
+      const json = (await res.json()) as { doc: InventoryDoc };
+      setDoc(json.doc);
+      return true;
+    },
+    [doc, persistent, flash],
   );
 
   const country = tab === "SUPPLIER" ? null : (doc?.countries.find((c) => c.id === tab) ?? null);
@@ -386,7 +423,7 @@ export default function Dashboard() {
           onBlocked={setBlocked}
         />
       ) : (
-        <SupplierView doc={doc} query={query} open={open} toggle={toggle} onSave={save} />
+        <SupplierView doc={doc} query={query} open={open} toggle={toggle} onSave={save} onSaveMany={saveMany} />
       )}
 
       <div className="legend">
@@ -766,12 +803,14 @@ function SupplierView({
   open,
   toggle,
   onSave,
+  onSaveMany,
 }: {
   doc: InventoryDoc;
   query: string;
   open: Set<string>;
   toggle: (id: string) => void;
   onSave: SaveFn;
+  onSaveMany: (updates: CellUpdate[]) => Promise<boolean>;
 }) {
   const { ofItem, pools, totals } = useMemo(() => supplierPools(doc), [doc]);
   const q = query.trim().toLowerCase();
@@ -838,6 +877,8 @@ function SupplierView({
           <div className="hint">{all.length} products</div>
         </div>
       </div>
+
+      <RickeyUpload doc={doc} onSaveMany={onSaveMany} />
 
       <div className="syncline">
         Doorstoppers are produced as single units: Sending Inventory and Future order (entered in Amazon packs on the
