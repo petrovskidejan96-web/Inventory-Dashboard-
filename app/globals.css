@@ -204,3 +204,18 @@ table.sheet.wide { min-width: 1380px; }
 .sheet th.band.manual { border-bottom-color: #f9ab00; }
 /* 90-day Month to stock columns: a slightly different header so they read apart from the 30-day ones */
 .sheet th.formula.d90 { background: #eef1fb; }
+
+/* ── Rickey upload ── */
+.upload-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin: 10px 0; }
+.upload-hint { color: var(--muted); font-size: 12px; max-width: 70ch; }
+.upload-done { color: #137333; font-size: 13px; font-weight: 600; }
+.modal.wide { width: min(920px, 94vw); max-height: 88vh; display: flex; flex-direction: column; }
+.modal .muted, .preview .muted { color: var(--muted); font-size: 12px; }
+.modal .error-line { color: #b3261e; }
+.preview-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
+.preview { border-collapse: collapse; width: 100%; font-size: 13px; }
+.preview th, .preview td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.preview th { position: sticky; top: 0; background: var(--head, #f6f7f9); font-size: 12px; }
+.preview td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.preview tr.changed td { background: #fffbe6; }
+.preview s { color: var(--muted); }
