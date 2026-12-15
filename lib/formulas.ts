@@ -34,11 +34,18 @@ export function monthsTotal(c: Partial<Child>, basis: SalesBasis = 30): number |
   return pipeline(c) / sales;
 }
 
-/** UK only: Month to stock - Current stock + OTW to FBA  =  (Amazon + OTW - FBA (SEA) + OTW - FBA (AIR)) / monthly sales. */
-export function monthsFba(c: Partial<Child>, basis: SalesBasis = 30): number | null {
+/** Tabs with the "Month to stock - Current stock + OTW to FBA" column, and what counts as on the way to FBA there. */
+export const FBA_MONTHS_COUNTRIES = ["US", "UK"] as const;
+/** USA: Amazon + OTW - AWD to FBA. UK: Amazon + OTW - FBA (SEA) + OTW - FBA (AIR). */
+export function stockToFba(c: Partial<Child>, country: Country["id"]): number {
+  return country === "US" ? n(c.amazon) + n(c.otwAwdToFba) : n(c.amazon) + n(c.otwFbaSea) + n(c.otwFbaAir);
+}
+
+/** Month to stock - Current stock + OTW to FBA  =  stockToFba / monthly sales (USA and UK). */
+export function monthsFba(c: Partial<Child>, country: Country["id"], basis: SalesBasis = 30): number | null {
   const sales = monthlySales(c, basis);
   if (sales <= 0) return null;
-  return (n(c.amazon) + n(c.otwFbaSea) + n(c.otwFbaAir)) / sales;
+  return stockToFba(c, country) / sales;
 }
 
 /** Same thresholds as the sheet's conditional formatting on columns I and J. */

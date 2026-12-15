@@ -38,8 +38,8 @@ const TOOLS = [
     description:
       "Read the inventory dashboard: every parent with its child products, the columns Amazon, External Warehouse, " +
       "receiving, the country's on-the-way (OTW) columns, otwTotal, Last 30 days sales, and the two Month-to-stock formulas " +
-      "(total = Amazon + External Warehouse + receiving + all OTW). UK rows also have monthsToStockCurrentPlusOtwToFba = " +
-      "(Amazon + otwFbaSea + otwFbaAir) / last30. The ...90 versions use monthly sales = last90 / 3 instead of last30. OTW columns per country — " + OTW_HELP + ".",
+      "(total = Amazon + External Warehouse + receiving + all OTW). US and UK rows also have monthsToStockCurrentPlusOtwToFba = " +
+      "(Amazon + otwAwdToFba on US, Amazon + otwFbaSea + otwFbaAir on UK) / last30. The ...90 versions use monthly sales = last90 / 3 instead of last30. OTW columns per country — " + OTW_HELP + ".",
     inputSchema: {
       type: "object",
       properties: { country: { type: "string", enum: COUNTRY_ENUM, description: "Limit to one country section." } },
@@ -137,10 +137,10 @@ function flatten(doc: InventoryDoc, country?: string) {
           last90: ch.last90 ?? null,
           monthsToStockAmazon: round(monthsAmazon(ch)),
           monthsToStockTotal: round(monthsTotal(ch)),
-          ...(c.id === "UK" ? { monthsToStockCurrentPlusOtwToFba: round(monthsFba(ch)) } : {}),
+          ...(c.id === "US" || c.id === "UK" ? { monthsToStockCurrentPlusOtwToFba: round(monthsFba(ch, c.id)) } : {}),
           monthsToStockAmazon90: round(monthsAmazon(ch, 90)),
           monthsToStockTotal90: round(monthsTotal(ch, 90)),
-          ...(c.id === "UK" ? { monthsToStockCurrentPlusOtwToFba90: round(monthsFba(ch, 90)) } : {}),
+          ...(c.id === "US" || c.id === "UK" ? { monthsToStockCurrentPlusOtwToFba90: round(monthsFba(ch, c.id, 90)) } : {}),
           sendingInventory: ch.sending ?? null,
           futureOrder: ch.futureOrder ?? null,
         })),

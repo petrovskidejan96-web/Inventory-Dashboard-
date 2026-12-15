@@ -33,7 +33,7 @@ const DOMAINS: Record<string, string> = { US: "amazon.com", UK: "amazon.co.uk", 
 const columnsFor = (c: Country): NumericField[] => ["amazon", "externalWarehouse", "receiving", ...COUNTRY_OTW[c.id], "last30", "last90"];
 const LAST90_LABEL = "Last 90 days sales";
 
-/** The Month to stock formula columns, 30-day ones first, then the same on 90-day sales (÷ 3). UK adds the FBA one. */
+/** The Month to stock formula columns, 30-day ones first, then the same on 90-day sales (÷ 3). USA and UK add the FBA one. */
 type MonthCol = { key: string; label: string; src: string; fn: (c: Partial<Child>) => number | null };
 const monthColumnsFor = (c: Country): MonthCol[] => {
   const l = c.columnLabels;
@@ -42,14 +42,16 @@ const monthColumnsFor = (c: Country): MonthCol[] => {
     { key: "a30", label: l.monthsAmazon, src: `Amazon ÷ ${l.last30}`, fn: (x) => monthsAmazon(x, 30) },
     { key: "t30", label: l.monthsTotal, src: `(stock + all OTW) ÷ ${l.last30}`, fn: (x) => monthsTotal(x, 30) },
   ];
-  if (c.id === "UK")
-    cols.push({ key: "f30", label: "Month to stock - Current stock + OTW to FBA", src: `(Amazon + OTW - FBA SEA + AIR) ÷ ${l.last30}`, fn: (x) => monthsFba(x, 30) });
+  const hasFba = c.id === "US" || c.id === "UK";
+  const toFba = c.id === "US" ? "(Amazon + OTW - AWD to FBA)" : "(Amazon + OTW - FBA SEA + AIR)";
+  if (hasFba)
+    cols.push({ key: "f30", label: "Month to stock - Current stock + OTW to FBA", src: `${toFba} ÷ ${l.last30}`, fn: (x) => monthsFba(x, c.id, 30) });
   cols.push(
     { key: "a90", label: "Month to stock only Amazon inventory (90 days)", src: `Amazon ÷ ${s90}`, fn: (x) => monthsAmazon(x, 90) },
     { key: "t90", label: "Month to stock by the last 90 days", src: `(stock + all OTW) ÷ ${s90}`, fn: (x) => monthsTotal(x, 90) },
   );
-  if (c.id === "UK")
-    cols.push({ key: "f90", label: "Month to stock - Current stock + OTW to FBA (90 days)", src: `(Amazon + OTW - FBA SEA + AIR) ÷ ${s90}`, fn: (x) => monthsFba(x, 90) });
+  if (hasFba)
+    cols.push({ key: "f90", label: "Month to stock - Current stock + OTW to FBA (90 days)", src: `${toFba} ÷ ${s90}`, fn: (x) => monthsFba(x, c.id, 90) });
   return cols;
 };
 const isOtw = (f: NumericField): f is OtwField => f in OTW_LABELS;
