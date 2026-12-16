@@ -9,7 +9,8 @@
 import { NextResponse } from "next/server";
 import { hasBasicAuth, hasIngestToken, hasIngestTokenInUrl, ingestToken } from "@/lib/auth";
 import { monthsAmazon, monthsFba, monthsTotal, otwTotal, packSizeOf, productKey, supplierNewOrder, supplierPools } from "@/lib/formulas";
-import { applyUpdates, loadDoc, saveDoc, storageConfigured, validateUpdate } from "@/lib/store";
+import { applyUpdates, loadDoc, saveDoc, setArrivals, storageConfigured, validArrival, validateUpdate } from "@/lib/store";
+import { runOut } from "@/lib/plan";
 import {
   COUNTRY_OTW,
   LEGACY_OTW,
@@ -111,6 +112,39 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "set_arrivals",
+    description:
+      "Store the shipments on their way to Amazon FBA for one country tab, with their estimated arrival dates. It REPLACES " +
+      "every arrival on that tab, so send all open shipments for the tab in one call (an empty list clears them). " +
+      "The dashboard uses them for the 'Runs out at Amazon' column and the Action list (runs out before the next shipment). " +
+      "One entry per (shipment, ASIN): asin, units, ref (Proboxx shipment number, e.g. SEA-0925), mode SEA|AIR, " +
+      "date (YYYY-MM-DD the units should reach the Amazon warehouse, or null if unknown) and basis: " +
+      "'window' = start of Proboxx delivery_window; 'port' = port arrival (actual, else planned) + 14 days sea / + 5 days air; " +
+      "'departure' = departure (actual, else planned) + 35 days sea / + 10 days air; 'rough' = not departed: today + 50 days sea / + 14 days air.",
+    inputSchema: {
+      type: "object",
+      required: ["country", "arrivals"],
+      properties: {
+        country: { type: "string", enum: COUNTRY_ENUM },
+        arrivals: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["asin", "units", "ref", "mode", "date", "basis"],
+            properties: {
+              asin: { type: "string" },
+              units: { type: "number" },
+              ref: { type: "string" },
+              mode: { type: "string", enum: ["SEA", "AIR"] },
+              date: { type: ["string", "null"], description: "YYYY-MM-DD or null" },
+              basis: { type: "string", enum: ["window", "port", "departure", "rough"] },
+            },
+          },
+        },
+      },
+    },
+  },
 ];
 
 const round = (v: number | null) => (v === null ? null : Math.round(v * 100) / 100);
@@ -143,6 +177,11 @@ function flatten(doc: InventoryDoc, country?: string) {
           ...(c.id === "US" || c.id === "UK" ? { monthsToStockCurrentPlusOtwToFba90: round(monthsFba(ch, c.id, 90)) } : {}),
           sendingInventory: ch.sending ?? null,
           futureOrder: ch.futureOrder ?? null,
+          ...(() => {
+            if (!ch.asin) return {};
+            const ro = runOut(ch, c.id, new Date().toISOString().slice(0, 10));
+            return { runsOutAtAmazon: ro.date, daysLeftAtAmazon: ro.daysLeft, nextArrival: ro.next, runOutStatus: ro.status };
+          })(),
         })),
       })),
     }));
@@ -228,6 +267,14 @@ async function callTool(name: string, args: Record<string, unknown>) {
     }
     await saveDoc(doc);
     return { applied, notFound };
+  }
+  if (name === "set_arrivals") {
+    if (!storageConfigured()) throw new Error("Dashboard storage is not configured, so changes can't be saved.");
+    const list = Array.isArray(args.arrivals) ? args.arrivals : null;
+    if (!list || !list.every(validArrival)) throw new Error("arrivals must be [{ asin, units, ref, mode: SEA|AIR, date: YYYY-MM-DD|null, basis }]");
+    const result = setArrivals(doc, String(args.country), list);
+    await saveDoc(doc);
+    return result;
   }
   if (name === "add_product") {
     if (!storageConfigured()) throw new Error("Dashboard storage is not configured, so changes can't be saved.");

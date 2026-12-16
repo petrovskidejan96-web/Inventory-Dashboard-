@@ -103,6 +103,8 @@ export interface Child {
   last30: number | null;
   /** Units ordered in the last 90 days (Month to stock 90-day columns use it ÷ 3). */
   last90?: number | null;
+  /** Shipments on their way to Amazon with their estimated arrival (filled by the daily sync from Proboxx). */
+  arrivals?: Arrival[];
   /** Sending Inventory — typed in. Subtracted from the supplier's stock on the Supplier tab. */
   sending: number | null;
   /** Future order — typed in. Summed over all marketplaces on the Supplier tab. */
@@ -166,8 +168,32 @@ export interface SupplierGroup {
   children: SupplierItem[];
 }
 
+/** A shipment on its way to an Amazon warehouse (FBA), from Proboxx: when it should arrive and how many units of this product. */
+export interface Arrival {
+  /** Estimated date the units reach the Amazon warehouse (YYYY-MM-DD), null when not known yet. */
+  date: string | null;
+  units: number;
+  /** Proboxx shipment number, e.g. SEA-0925. */
+  ref: string;
+  mode: "SEA" | "AIR";
+  /** How the date was worked out: Proboxx delivery window, port arrival + 2 weeks, departure + transit, or a rough guess. */
+  basis: "window" | "port" | "departure" | "rough";
+}
+
+/** Planning settings for the Action list, shared by everyone. */
+export interface PlanSettings {
+  /** Stock cover to aim for, in months (Amazon + warehouses + on the way). */
+  targetMonths: number;
+  /** Months from placing a supplier order until it is on sale (production + shipping). */
+  leadMonths: number;
+  /** USA: move AWD stock to FBA when FBA cover drops below this many months. */
+  awdTriggerMonths: number;
+}
+export const DEFAULT_PLAN: PlanSettings = { targetMonths: 4, leadMonths: 2.5, awdTriggerMonths: 1.5 };
+
 export interface InventoryDoc {
   source: string;
+  settings?: PlanSettings;
   sheetLastUpdated: string | null;
   importedAt: string;
   updatedAt?: string;
