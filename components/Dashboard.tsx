@@ -40,21 +40,18 @@ type MonthCol = { key: string; label: string; src: string; fn: (c: Partial<Child
 const monthColumnsFor = (c: Country): MonthCol[] => {
   const l = c.columnLabels;
   const s90 = `(${LAST90_LABEL} ÷ 3)`;
-  const cols: MonthCol[] = [
-    { key: "a30", label: l.monthsAmazon, src: `Amazon ÷ ${l.last30}`, fn: (x) => monthsAmazon(x, 30) },
-    { key: "t30", label: l.monthsTotal, src: `(stock + all OTW) ÷ ${l.last30}`, fn: (x) => monthsTotal(x, 30) },
-  ];
   const hasFba = c.id === "US" || c.id === "UK";
   const toFba = c.id === "US" ? "(Amazon + OTW - AWD to FBA)" : "(Amazon + OTW - FBA SEA + AIR)";
-  if (hasFba)
-    cols.push({ key: "f30", label: "Month to stock - Current stock + OTW to FBA", src: `${toFba} ÷ ${l.last30}`, fn: (x) => monthsFba(x, c.id, 30) });
-  cols.push(
-    { key: "a90", label: "Month to stock only Amazon inventory (90 days)", src: `Amazon ÷ ${s90}`, fn: (x) => monthsAmazon(x, 90) },
-    { key: "t90", label: "Month to stock by the last 90 days", src: `(stock + all OTW) ÷ ${s90}`, fn: (x) => monthsTotal(x, 90) },
-  );
-  if (hasFba)
-    cols.push({ key: "f90", label: "Month to stock - Current stock + OTW to FBA (90 days)", src: `${toFba} ÷ ${s90}`, fn: (x) => monthsFba(x, c.id, 90) });
-  return cols;
+  const a30: MonthCol = { key: "a30", label: l.monthsAmazon, src: `Amazon ÷ ${l.last30}`, fn: (x) => monthsAmazon(x, 30) };
+  const t30: MonthCol = { key: "t30", label: l.monthsTotal, src: `(stock + all OTW) ÷ ${l.last30}`, fn: (x) => monthsTotal(x, 30) };
+  const f30: MonthCol = { key: "f30", label: "Month to stock - Current stock + OTW to FBA", src: `${toFba} ÷ ${l.last30}`, fn: (x) => monthsFba(x, c.id, 30) };
+  const a90: MonthCol = { key: "a90", label: "Month to stock only Amazon inventory (90 days)", src: `Amazon ÷ ${s90}`, fn: (x) => monthsAmazon(x, 90) };
+  const t90: MonthCol = { key: "t90", label: "Month to stock by the last 90 days", src: `(stock + all OTW) ÷ ${s90}`, fn: (x) => monthsTotal(x, 90) };
+  const f90: MonthCol = { key: "f90", label: "Month to stock - Current stock + OTW to FBA (90 days)", src: `${toFba} ÷ ${s90}`, fn: (x) => monthsFba(x, c.id, 90) };
+  // USA: the FBA column right after "only Amazon". UK keeps it after the total.
+  if (c.id === "US") return [a30, f30, t30, a90, f90, t90];
+  if (hasFba) return [a30, t30, f30, a90, t90, f90];
+  return [a30, t30, a90, t90];
 };
 const isOtw = (f: NumericField): f is OtwField => f in OTW_LABELS;
 const columnLabel = (c: Country, f: NumericField) =>
