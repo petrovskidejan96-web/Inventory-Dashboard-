@@ -1,7 +1,7 @@
 import { Redis } from "@upstash/redis";
 import { defaultPackSize, productKey } from "./formulas";
 import seed from "@/data/inventory.seed.json";
-import type { CellSource, CellUpdate, InventoryDoc, LegacyOtwField } from "./types";
+import type { Arrival, CellSource, CellUpdate, InventoryDoc, LegacyOtwField } from "./types";
 import {
   COUNTRY_OTW,
   LEGACY_OTW,
@@ -197,4 +197,39 @@ export function applyUpdates(doc: InventoryDoc, updates: CellUpdate[], source: C
     if (!hit) notFound.push(raw);
   }
   return { applied, notFound };
+}
+
+/**
+ * Replace the shipments on their way (with arrival dates) for every row of one marketplace tab.
+ * Rows whose ASIN isn't in `arrivals` get an empty list. Returns the ASINs that aren't on the tab.
+ */
+export function setArrivals(doc: InventoryDoc, country: string, arrivals: (Arrival & { asin: string })[]): { rows: number; notFound: string[] } {
+  const c = doc.countries.find((x) => x.id === country);
+  if (!c) return { rows: 0, notFound: arrivals.map((a) => a.asin) };
+  const byAsin = new Map<string, Arrival[]>();
+  for (const a of arrivals) {
+    const list = byAsin.get(a.asin) ?? [];
+    list.push({ date: a.date, units: a.units, ref: a.ref, mode: a.mode, basis: a.basis });
+    byAsin.set(a.asin, list);
+  }
+  const seen = new Set<string>();
+  let rows = 0;
+  for (const g of c.groups)
+    for (const ch of g.children) {
+      if (!ch.asin) continue;
+      ch.arrivals = (byAsin.get(ch.asin) ?? []).slice().sort((x, y) => (x.date ?? "9") < (y.date ?? "9") ? -1 : 1);
+      if (byAsin.has(ch.asin)) { seen.add(ch.asin); rows++; }
+    }
+  doc.updatedAt = new Date().toISOString();
+  return { rows, notFound: [...byAsin.keys()].filter((a) => !seen.has(a)) };
+}
+
+export function validArrival(x: unknown): x is Arrival & { asin: string } {
+  const a = x as Record<string, unknown>;
+  return (
+    !!a && typeof a.asin === "string" && typeof a.units === "number" && Number.isFinite(a.units) &&
+    typeof a.ref === "string" && (a.mode === "SEA" || a.mode === "AIR") &&
+    (a.date === null || (typeof a.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.date))) &&
+    ["window", "port", "departure", "rough"].includes(a.basis as string)
+  );
 }

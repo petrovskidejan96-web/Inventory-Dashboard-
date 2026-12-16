@@ -124,3 +124,23 @@ npm run dev
 ```
 Re-import the spreadsheet: `python3 scripts/extract_inventory.py "<path>.xlsx" data/inventory.seed.json`
 (needs `pip install openpyxl`), then use *Reset to sheet* via `POST /api/inventory {"action":"reset"}`.
+
+
+## Action list & run-out dates
+
+The **Action list** tab (first tab) works out, from the numbers already on the dashboard:
+
+| List | When a product shows up | Suggestion |
+|---|---|---|
+| Runs out before the next shipment arrives | Amazon stock runs out (within ~75 days) before the next Proboxx shipment lands, or nothing is on the way | — |
+| USA: move from AWD to FBA | FBA cover (Amazon + AWD → FBA) below the AWD trigger while AWD has stock | units to move |
+| Send from supplier now | Total cover below the target and the supplier has stock **ready** | Sending (Amazon units) |
+| Reorder from supplier | All marketplaces need more than the supplier has, for target + lead time months | units to order |
+
+- Sales rate = the higher of Last 30 days sales and Last 90 days sales ÷ 3.
+- Settings (target cover, supplier lead time, AWD trigger) are saved for everyone (`doc.settings`).
+- Products selling < 5 a month and orders < 100 units are left out.
+
+**Runs out at Amazon** (every marketplace tab): run-out date of Amazon stock (USA: + AWD → FBA) and the next shipment.
+Arrival dates come from the daily Claude sync via the MCP tool `set_arrivals` (Proboxx dates + Sellerboard shipment contents):
+delivery window start → port arrival + 14 days (air + 5) → departure + 35 days (air + 10) → not departed: today + 50 days (air + 14).

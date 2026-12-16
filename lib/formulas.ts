@@ -1,6 +1,6 @@
 import { NUMERIC_FIELDS, OTW_FIELDS, type Child, type NumericField, type Country, type SupplierItem } from "./types";
 
-const n = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+export const n = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /** Which sales the Month to stock columns divide by: the last 30 days, or the monthly average of the last 90 days. */
 export type SalesBasis = 30 | 90;

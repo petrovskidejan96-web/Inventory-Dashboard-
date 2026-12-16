@@ -28,6 +28,9 @@ import {
   type SupplierItem,
 } from "@/lib/types";
 import { RickeyUpload } from "./RickeyUpload";
+import { ActionsView, arrivalText, shortDate } from "./ActionsView";
+import { buildPlan, runOut } from "@/lib/plan";
+import type { PlanSettings } from "@/lib/types";
 
 const DOMAINS: Record<string, string> = { US: "amazon.com", UK: "amazon.co.uk", EU: "amazon.de", CA: "amazon.ca" };
 
@@ -63,7 +66,7 @@ const AFTER_COLUMNS: { field: NumericField; label: string }[] = [
 ];
 
 const LOCAL_KEY = "inventory-local-edits-v1";
-type TabId = Country["id"] | "SUPPLIER";
+type TabId = Country["id"] | "SUPPLIER" | "ACTIONS";
 type CellValue = number | string | null;
 type LocalEdits = Record<string, Record<string, CellValue>>;
 type SaveFn = (tab: TabId, rowId: string, field: string, value: CellValue) => void;
@@ -116,7 +119,7 @@ export default function Dashboard() {
   const [doc, setDoc] = useState<InventoryDoc | null>(null);
   const [persistent, setPersistent] = useState(true);
   const [amazonReady, setAmazonReady] = useState<Record<string, boolean>>({});
-  const [tab, setTab] = useState<TabId>("US");
+  const [tab, setTab] = useState<TabId>("ACTIONS");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [lowOnly, setLowOnly] = useState<null | "low" | "mid">(null);
@@ -223,7 +226,25 @@ export default function Dashboard() {
     [doc, persistent, flash],
   );
 
-  const country = tab === "SUPPLIER" ? null : (doc?.countries.find((c) => c.id === tab) ?? null);
+  const country = tab === "SUPPLIER" || tab === "ACTIONS" ? null : (doc?.countries.find((c) => c.id === tab) ?? null);
+  const today = new Date().toISOString().slice(0, 10);
+  const plan = useMemo(() => (doc ? buildPlan(doc, today) : null), [doc, today]);
+
+  /** Planning settings of the Action list, shared through the store. */
+  const saveSettings = useCallback(
+    async (settings: PlanSettings) => {
+      if (!doc) return;
+      setDoc({ ...doc, settings });
+      if (!persistent) return;
+      const res = await fetch("/api/inventory", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ settings }),
+      });
+      if (!res.ok) flash("Couldn't save the settings.");
+    },
+    [doc, persistent, flash],
+  );
 
   /**
    * Sending Inventory can't exceed what the supplier still has. Returns a message when it would,
@@ -334,7 +355,9 @@ export default function Dashboard() {
       </div>
     );
 
+  const actionCount = plan ? plan.gaps.length + plan.awdToFba.length + plan.sendNow.length + plan.reorder.length : 0;
   const tabs: { id: TabId; label: string }[] = [
+    { id: "ACTIONS", label: "Action list" },
     ...doc.countries.map((c) => ({ id: c.id as TabId, label: c.label })),
     { id: "SUPPLIER", label: "Supplier Inventory" },
   ];
@@ -394,19 +417,21 @@ export default function Dashboard() {
         {tabs.map((t) => (
           <button
             key={t.id}
-            className={`tab ${t.id === tab ? "active" : ""} ${t.id === "SUPPLIER" ? "supplier" : ""}`}
+            className={`tab ${t.id === tab ? "active" : ""} ${t.id === "SUPPLIER" ? "supplier" : ""} ${t.id === "ACTIONS" ? "actions-tab" : ""}`}
             onClick={() => {
               setTab(t.id);
               setLowOnly(null);
             }}
           >
             {t.label}
+            {t.id === "ACTIONS" && actionCount > 0 && <span className="badge">{actionCount}</span>}
           </button>
         ))}
       </div>
 
       {country ? (
         <CountryView
+          today={today}
           country={country}
           query={query}
           lowOnly={lowOnly}
@@ -419,6 +444,8 @@ export default function Dashboard() {
           checkFuture={checkFuture}
           onBlocked={setBlocked}
         />
+      ) : tab === "ACTIONS" ? (
+        <ActionsView doc={doc} today={today} onSettings={saveSettings} />
       ) : (
         <SupplierView doc={doc} query={query} open={open} toggle={toggle} onSave={save} onSaveMany={saveMany} />
       )}
@@ -504,6 +531,7 @@ export default function Dashboard() {
 // ── Country tabs ───────────────────────────────────────────────────────────────
 
 function CountryView({
+  today,
   country,
   query,
   lowOnly,
@@ -516,6 +544,7 @@ function CountryView({
   checkFuture,
   onBlocked,
 }: {
+  today: string;
   country: Country;
   query: string;
   lowOnly: null | "low" | "mid";
@@ -532,7 +561,7 @@ function CountryView({
   const COLUMNS = columnsFor(country);
   const otwCount = COUNTRY_OTW[country.id].length;
   const MONTHS = monthColumnsFor(country);
-  const colCount = 2 + COLUMNS.length + MONTHS.length + AFTER_COLUMNS.length;
+  const colCount = 2 + COLUMNS.length + MONTHS.length + 1 + AFTER_COLUMNS.length;
   const q = query.trim().toLowerCase();
   const filtering = Boolean(q || lowOnly);
 
@@ -651,6 +680,7 @@ function CountryView({
             {MONTHS.map((m) => (
               <col key={m.key} style={{ width: 104 }} />
             ))}
+            <col style={{ width: 150 }} />
             {AFTER_COLUMNS.map((c) => (
               <col key={c.field} style={{ width: 88 }} />
             ))}
@@ -670,6 +700,7 @@ function CountryView({
               <th colSpan={2 + MONTHS.length} className="band formula">
                 Sales &amp; month to stock
               </th>
+              <th className="band runout-band">Run-out</th>
               <th colSpan={AFTER_COLUMNS.length} className="band manual">
                 Planning
               </th>
@@ -690,6 +721,10 @@ function CountryView({
                   <span className="src">{m.src}</span>
                 </th>
               ))}
+              <th className="runout-h">
+                Runs out at Amazon
+                <span className="src">{country.id === "US" ? "Amazon + AWD → FBA" : "Amazon"} at the higher of 30-day / 90-day sales · next shipment</span>
+              </th>
               {AFTER_COLUMNS.map((c) => (
                 <th key={c.field} className="manual">
                   {c.label}
@@ -731,6 +766,7 @@ function CountryView({
                         </td>
                       );
                     })}
+                    <td />
                     {AFTER_COLUMNS.map((c) => (
                       <td key={c.field} className="num">
                         {fmtInt(tot[c.field]) || ""}
@@ -766,6 +802,7 @@ function CountryView({
                               </td>
                             );
                           })}
+                          <RunOutCell child={ch} country={country.id} today={today} />
                           {AFTER_COLUMNS.map((c) => (
                             <td key={c.field} className="num manual-col">
                               <NumberCell
@@ -1204,5 +1241,27 @@ function TextCell({
         </a>
       )}
     </div>
+  );
+}
+
+/** Marketplace tabs: when Amazon stock runs out, and the next shipment. */
+function RunOutCell({ child, country, today }: { child: Child; country: Country["id"]; today: string }) {
+  if (!child.asin) return <td />;
+  const ro = runOut(child, country, today);
+  if (ro.status === "idle") return <td className="runout muted">no sales</td>;
+  const out = (ro.daysLeft !== null && ro.daysLeft <= 0) || ro.emptyNow;
+  const cls = ro.status === "gap" || out ? "gap" : ro.status === "none" && (ro.daysLeft ?? 999) < 75 ? "none" : "";
+  const next =
+    ro.status === "awd" ? `AWD can refill: ${ro.awd.toLocaleString("en-US")}` : ro.status === "none" ? "nothing on the way" : arrivalText(ro);
+  return (
+    <td className={`runout ${cls}`} title={next}>
+      <b>{out ? "out of stock" : (ro.daysLeft ?? 0) > 365 ? "over a year" : shortDate(ro.date)}</b>
+      {!out && ro.daysLeft !== null && ro.daysLeft <= 365 && <span className="muted"> · {ro.daysLeft}d</span>}
+      <span className="sub">
+        {ro.emptyNow && ro.movingIn > 0 ? `${ro.movingIn.toLocaleString("en-US")} moving in from AWD · ` : ""}
+        {ro.status === "gap" ? `⚠ ~${ro.gapDays}d gap · ` : ""}
+        {next}
+      </span>
+    </td>
   );
 }
