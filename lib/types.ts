@@ -73,7 +73,11 @@ export function autoSource(country: string, field: NumericField): string | null 
   if (field === "last30") return "Amazon MCP · units ordered";
   if (field === "last90") return "Amazon MCP · units ordered";
   if (field === "externalWarehouse" && country === "US") return "Amazon MCP · AWD available";
-  if ((PROBOXX_OTW as readonly string[]).includes(field)) return "Proboxx MCP";
+  // USA OTW columns come from Amazon's AWD data via the daily sync, not from Proboxx.
+  if (country === "US" && field === "otwAwdSea") return "Amazon MCP · inbound to AWD";
+  if (country === "US" && field === "otwAwdToFba") return "Amazon MCP · AWD → FBA shipments";
+  // The daily sync fills FBA (SEA/AIR) from Proboxx; the other OTW columns are typed in.
+  if (field === "otwFbaSea" || field === "otwFbaAir") return "Proboxx MCP";
   return null;
 }
 
